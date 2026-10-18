@@ -1,0 +1,78 @@
+# MLscript compiler for notebooks
+
+This package contains the MLscript compiler (compiled with Scala.js) as a notebook session,
+together with the parts of the standard library that notebooks need.
+A session compiles a notebook document into a graph of reactive nodes, one per top-level
+definition group, which a host (for example, an Observable-style runtime) runs separately
+and re-runs when their inputs change.
+
+It works in Node.js (18 or later) and in browsers through a bundler such as Vite.
+It uses no Node.js built-in modules, except in `Term.codegen` of the standard library,
+for which the `browser` field of `package.json` substitutes a stub.
+
+## Compiling a notebook
+
+```js
+import { createReplSession } from "@mlscript/recho";
+
+const session = createReplSession();
+const { nodes, requiredImports, diagnostics } = session.update(documentText);
+```
+
+The document is divided into blocks separated by blank lines. Each block sees the
+definitions of the blocks above it. Call `update` with each new version of the document:
+the session reuses the blocks before the first changed one and compiles the rest again.
+
+Each node has:
+
+- `key`: identifies the node across updates (unchanged nodes keep their key);
+- `start`, `end`: the offsets of its definition group in the document;
+- `outputs`: the names it defines, and `hiddenOutputs`: internal names it defines, which later
+  nodes may also take as inputs;
+- `inputs`: the names it uses, `"echo"` first, then outputs of earlier nodes;
+- `imports`: modules the node itself needs, and `params`: `inputs` followed by the names of `imports`;
+- `body`: the body of an async function that takes `params` and returns an object of the node's
+  outputs and hidden outputs (if the node failed to compile, it throws an error);
+- `diagnostics`: errors and warnings, with offsets in the document.
+
+`requiredImports` lists the runtime support that every node body refers to (the MLscript runtime,
+two `Symbol.for` keys, and `Predef`) and the modules the notebook imports.
+See `index.d.ts` for the exact types.
+
+## Running the nodes
+
+`loadImports` loads a list of imports and returns their values by name. Paths under `/std/` are the
+standard library modules of this package; other paths are loaded with `import(path)`, or with the
+`resolve` option. A host binds the required imports, `echo`, and the node's inputs and imports:
+
+```js
+import { loadImports } from "@mlscript/recho";
+
+const AsyncFunction = (async () => {}).constructor;
+const required = await loadImports(requiredImports);
+const requiredNames = requiredImports.map((i) => i.name);
+
+const env = { echo: (...values) => console.log(...values.map((v) => required.runtime.render(v))) };
+for (const node of nodes) {
+  const nodeImports = await loadImports(node.imports);
+  const fn = new AsyncFunction(...requiredNames, ...node.params, node.body);
+  const outputs = await fn(
+    ...requiredNames.map((n) => required[n]),
+    ...node.inputs.map((n) => env[n]),
+    ...node.imports.map((i) => nodeImports[i.name]),
+  );
+  Object.assign(env, outputs);
+}
+```
+
+In a reactive runtime, define one variable per node, named by `node.key`, whose dependencies are
+`node.inputs` (with `echo` provided by the host) and whose value is the object the body returns;
+consumers pick their inputs from the outputs of the nodes that define them.
+
+Limitation: assigning (`set`) a top-level `let` variable of another node only updates the assigning
+node's copy.
+
+## Building the package
+
+From the repository root, run `sbt hkmc2JS/fullLinkJS ctest`, then `npm pack` in `npm/recho`
+(its `prepack` script assembles `dist/`). `npm test` runs a smoke test with latency measurements.
