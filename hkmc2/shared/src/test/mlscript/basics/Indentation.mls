@@ -180,7 +180,7 @@ fun test2() =
 //│       0 =>
 //│         return 1
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 172", caseScrut)
 //│     end
 //│   };
 //│   return lambda⁰

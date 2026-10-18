@@ -13,7 +13,7 @@ pattern P = x :: xs => [x, xs]
 //│ ╔══[WARNING] Unused pattern binding: x.
 //│ ║  l.12: 	pattern P = x :: xs => [x, xs]
 //│ ╙──      	            ^
-//│ ╔══[COMPILATION ERROR] Name not found in wildcard opens: x
+//│ ╔══[COMPILATION ERROR] Unknown name 'x' (not defined in scope nor in any opened module)
 //│ ║  l.12: 	pattern P = x :: xs => [x, xs]
 //│ ╙──      	                        ^
 

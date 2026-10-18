@@ -30,10 +30,10 @@ fun f =
 //│         true =>
 //│           return runtime⁰.Unit⁰
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 20", scrut)
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 20", scrut)
 //│   end
 //│ };
 //│ end
@@ -45,10 +45,10 @@ fun f =
 //│         true =>
 //│           return runtime⁰.Unit⁰
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 20", true)
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 20", true)
 //│   end
 //│ };
 //│ end

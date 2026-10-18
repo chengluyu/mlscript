@@ -144,7 +144,7 @@ sumPlus(enum(3))
 //│       set tmp = +⁰(arg$Cons$0$, tmp1);
 //│       return +⁰(tmp, 1)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 88")
 //│   end
 //│ };
 //│ return enum$enum$worker⁰(3, undefined, undefined, undefined, undefined, undefined, undefined, undefined)
@@ -208,7 +208,7 @@ c(p(true))
 //│     B⁰ =>
 //│       return 2
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 169")
 //│   end
 //│ };
 //│ return p$p$worker¹(true)

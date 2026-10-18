@@ -20,7 +20,7 @@ fun foo(x) = if x is Foo(p, q) then p + q
 
 :re
 foo(Foo(2, 3))
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 11)
 
 fun foo(x) = if x is Foo(_, q) then q
 
@@ -214,7 +214,7 @@ if p is Crazy(a, b, c, d, e, f) then 42
 //│ ╔══[COMPILATION ERROR] Expected seven extraction arguments, but found only six arguments.
 //│ ║  l.213: 	if p is Crazy(a, b, c, d, e, f) then 42
 //│ ╙──       	              ^^^^^^^^^^^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 213)
 
 :e
 :re
@@ -222,7 +222,7 @@ if p is Crazy(all) then 42
 //│ ╔══[COMPILATION ERROR] Expected seven extraction arguments, but found only one argument.
 //│ ║  l.221: 	if p is Crazy(all) then 42
 //│ ╙──       	              ^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 221)
 
 if p is Crazy as all then all
 //│ = [

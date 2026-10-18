@@ -425,7 +425,7 @@ f(k1, 1) + f(k2, 5)
 //│       C⁰ =>
 //│         return o.x⁰
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 412", o)
 //│     end
 //│   };
 //│   define g as fun g¹⁰(y)(eta$0$0) {
@@ -456,7 +456,7 @@ f(k1, 1) + f(k2, 5)
 //│       C² =>
 //│         return o.x²
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 412", o)
 //│     end
 //│   };
 //│   define g as fun g¹¹(y) {

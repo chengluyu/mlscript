@@ -159,22 +159,22 @@ c2 of A(A(A(A(A(A(1))))))
 //│                           set a = arg$A$0$5;
 //│                           return a
 //│                         else
-//│                           throw new globalThis⁰.Error⁰("match error")
+//│                           throw runtime⁰.matchError⁰("line 54")
 //│                       end
 //│                     else
-//│                       throw new globalThis⁰.Error⁰("match error")
+//│                       throw runtime⁰.matchError⁰("line 54")
 //│                   end
 //│                 else
-//│                   throw new globalThis⁰.Error⁰("match error")
+//│                   throw runtime⁰.matchError⁰("line 54")
 //│               end
 //│             else
-//│               throw new globalThis⁰.Error⁰("match error")
+//│               throw runtime⁰.matchError⁰("line 54")
 //│           end
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 54")
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 54")
 //│   end
 //│ };
 //│ set A_a = 1;

@@ -53,7 +53,7 @@ case A(x) then x
 //│       set x = arg$A$0$;
 //│       return x
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 44", caseScrut)
 //│   end
 //│ };
 //│ return lambda¹
@@ -107,7 +107,7 @@ case A as a then a.x
 //│       set a = caseScrut;
 //│       return a.x﹖
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 99", caseScrut)
 //│   end
 //│ };
 //│ return lambda³

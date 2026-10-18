@@ -273,7 +273,7 @@ fun f() = case [...x, y, z] then x
 //│       set x = middleElements;
 //│       return x
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 259", caseScrut)
 //│   end
 //│ };
 //│ define f²¹ as fun f²²() { return lambda⁰ };

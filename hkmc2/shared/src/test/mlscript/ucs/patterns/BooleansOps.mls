@@ -42,7 +42,7 @@ if 5 is ~a then a
 //│ ╔══[COMPILATION ERROR] Name not found: a
 //│ ║  l.41: 	if 5 is ~a then a
 //│ ╙──      	                ^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value true (at line 41)
 
 if 5 is ~Bool as c then c
 //│ = 5

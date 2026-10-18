@@ -81,9 +81,9 @@ if 1 + 2
 //│     kw = Keywrd of keyword 'then'
 //│     rhs = IntLit of 0
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ if (7 === true) { return 0 } throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (7 === true) { return 0 } throw runtime.matchError("line 66", 7);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 7 (at line 66)
 
 :pt
 :re
@@ -105,7 +105,7 @@ if 1 * 2
 //│     kw = Keywrd of keyword 'then'
 //│     rhs = IntLit of 0
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 5 (at line 90)
 
 // TODO perhaps we should just require parenthesizing (1 + 2) here
 :pe
@@ -168,7 +168,7 @@ if (1 + 2)
 //│         kw = Keywrd of keyword 'then'
 //│         rhs = IntLit of 1
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 9 (at line 139)
 
 if (1 + 2)
   * 3 === 8 then 0

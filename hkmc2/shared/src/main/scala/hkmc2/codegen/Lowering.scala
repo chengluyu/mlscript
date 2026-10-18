@@ -259,6 +259,9 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
         td.tsym -> newSym
     
     def blockImpl(stats: Ls[Statement], res: Rcd \/ Term)(using LoweringCtx): Block =
+      // * The bodies of the larger cases below are in `@noinline` local definitions: otherwise, their locals would all
+      // * be part of the frame of this function, which is on the stack once per level of nesting of the input,
+      // * so that moderately large input would overflow the stack (notably in the JS build, whose stack is small).
       stats match
       case (t: sem.Term) :: stats =>
         term(t, inStmtPos = true)(Assign.discard(_, blockImpl(stats, res)))
@@ -268,18 +271,22 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
         case L((mut, flds, loc)) =>
           k(Record(mut, flds.reverse)(loc))
       case RcdSpread(bod) :: stats =>
-        res match
-        case R(_) => wat("RcdField in non-Rcd context", res)
-        case L((mut, flds, loc)) =>
-          subTerm(bod): l =>
-            blockImpl(stats, L((mut, RcdArg(N, l) :: flds, loc)))
+        @scala.noinline def lowerStat1(): Block =
+          res match
+          case R(_) => wat("RcdField in non-Rcd context", res)
+          case L((mut, flds, loc)) =>
+            subTerm(bod): l =>
+              blockImpl(stats, L((mut, RcdArg(N, l) :: flds, loc)))
+        lowerStat1()
       case RcdField(lhs, rhs, _) :: stats =>
-        res match
-        case R(_) => wat("RcdField in non-Rcd context", res)
-        case L((mut, flds, loc)) =>
-          subTerm(lhs): l =>
-            subTerm_nonTail(rhs): r =>
-              blockImpl(stats, L((mut, RcdArg(S(l), r) :: flds, loc)))
+        @scala.noinline def lowerStat2(): Block =
+          res match
+          case R(_) => wat("RcdField in non-Rcd context", res)
+          case L((mut, flds, loc)) =>
+            subTerm(lhs): l =>
+              subTerm_nonTail(rhs): r =>
+                blockImpl(stats, L((mut, RcdArg(S(l), r) :: flds, loc)))
+        lowerStat2()
       case (decl @ LetDecl(sym, annotations)) :: stats =>
         reportAnnotations(decl, annotations)
         if sym.asTrm.forall(_.owner.isEmpty) then
@@ -294,165 +301,169 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
         // Config changes are handled at the program level; skip during block lowering
         blockImpl(stats, res)
       case (imp: Import) :: stats =>
-        raise(ErrorReport(
-          msg"Imports must be at the top level" ->
-          imp.toLoc :: Nil,
-          source = Diagnostic.Source.Compilation))
-        blockImpl(stats, res)
+        @scala.noinline def lowerStat3(): Block =
+          raise(ErrorReport(
+            msg"Imports must be at the top level" ->
+            imp.toLoc :: Nil,
+            source = Diagnostic.Source.Compilation))
+          blockImpl(stats, res)
+        lowerStat3()
       case (d: Definition) :: stats if d.isErroneous =>
         // * References to erroneous definitions are not compiled either (see `erroneousRef`).
         blockImpl(stats, res)
       case (d: Declaration) :: stats =>
-        d match
-        case td: TermDefinition =>
-          reportAnnotations(td, td.extraAnnotations)
-          lazy val localVal = loweringCtx.localVals.get(td.tsym)
-          if td.owner.isEmpty && td.hasDeclareModifier.isEmpty && localVal.isEmpty then
-            loweringCtx.collectScopedSym(td.sym)
-          td.body match
-          case N => // abstract declarations have no lowering
-            blockImpl(stats, res)
-          case S(bod) =>
-            td.k match
-            case knd: syntax.Val =>
-              localVal match
-              case S(sym) =>
-                term_nonTail(bod): r =>
-                  defineSymbol(sym, r, blockImpl(stats, res))
-              case N =>
-                assert(td.params.isEmpty)
+        @scala.noinline def lowerStat4(): Block =
+          d match
+          case td: TermDefinition =>
+            reportAnnotations(td, td.extraAnnotations)
+            lazy val localVal = loweringCtx.localVals.get(td.tsym)
+            if td.owner.isEmpty && td.hasDeclareModifier.isEmpty && localVal.isEmpty then
+              loweringCtx.collectScopedSym(td.sym)
+            td.body match
+            case N => // abstract declarations have no lowering
+              blockImpl(stats, res)
+            case S(bod) =>
+              td.k match
+              case knd: syntax.Val =>
+                localVal match
+                case S(sym) =>
+                  term_nonTail(bod): r =>
+                    defineSymbol(sym, r, blockImpl(stats, res))
+                case N =>
+                  assert(td.params.isEmpty)
+                  val cfgOverride = td.extraAnnotations.collectFirst:
+                    case Annot.Config(modify) => modify(config)
+                  subTerm_nonTail(bod)(r =>
+                    // Assign(td.sym, r,
+                    //   term(st.Blk(stats, res))(k)))
+                    Define(
+                      ValDefn(td.tsym, td.sym, castTo(r, td.tsym.erasedType, bod.toLoc))(cfgOverride, td.annotations),
+                      blockImpl(stats, res),
+                    ),
+                  )(using LoweringCtx.nestFunc(N))
+              case syntax.Fun =>
+                val (paramLists, bodyBlock) = setupFunctionOrByNameDef(td.params, bod, S(td.sym.nme), td.tsym.declaredResultType)
                 val cfgOverride = td.extraAnnotations.collectFirst:
                   case Annot.Config(modify) => modify(config)
-                subTerm_nonTail(bod)(r =>
-                  // Assign(td.sym, r,
-                  //   term(st.Blk(stats, res))(k)))
-                  Define(
-                    ValDefn(td.tsym, td.sym, castTo(r, td.tsym.erasedType, bod.toLoc))(cfgOverride, td.annotations),
-                    blockImpl(stats, res),
-                  ),
-                )(using LoweringCtx.nestFunc(N))
-            case syntax.Fun =>
-              val (paramLists, bodyBlock) = setupFunctionOrByNameDef(td.params, bod, S(td.sym.nme), td.tsym.declaredResultType)
-              val cfgOverride = td.extraAnnotations.collectFirst:
-                case Annot.Config(modify) => modify(config)
-              Define(FunDefn(td.owner, td.sym, td.tsym, paramLists, bodyBlock)(cfgOverride, td.annotations),
-                blockImpl(stats, res))
-            case syntax.LetBind | syntax.HandlerBind | syntax.RecordField => fail:
-              ErrorReport(
-                msg"Unexpected declaration kind '${td.k.str}' in lowering" -> td.toLoc :: Nil,
-                source = Diagnostic.Source.Compilation)
-        case cls: ClassLikeDef if cls.sym.defn.exists(_.hasDeclareModifier.isDefined) =>
-          // * Declarations have no lowering
-          blockImpl(stats, res)
-        case cls: ClassDef if cls.moduleCompanion.isDefined =>
-          // * Class definitions are pure, but their companions might not be,
-          // * as they may contain static initialization code;
-          // * therefore, we lower classes at the point where the companion is defined,
-          // * if it is defined, rather than at the point where the class is defined.
-          reportAnnotations(cls, cls.extraAnnotations)
-          blockImpl(stats, res)
-        case _defn: ClassLikeDef =>
-          if _defn.owner.isEmpty then loweringCtx.collectScopedSym(_defn.bsym)
-          val defn = _defn match
-            case cls: ClassDef => cls
-            case mod: ModuleOrObjectDef if mod.kind is syntax.Mod => // * Currently, both objects and modules are represented as `ModuleOrObjectDef`s
-              mod.classCompanion match
-              case S(comp) => comp.defn.getOrElse(wat("Module companion without definition", mod.companion))
-              case N =>
-                val classAnnots = mod.annotations.collect:
-                  case a @ Annot.Modifier(Keyword.`staged` | Keyword.`private` | Keyword.`public`) => a
-                val clsSym = new ClassSymbol(Tree.DummyTypeDef(syntax.Cls), mod.sym.id)
-                val clsDef = ClassDef.Plain(mod.owner, syntax.Cls, clsSym,
-                  mod.bsym,
-                  Nil,
-                  N,
-                  ObjBody(Blk(Nil, UnitVal())),
-                  S(mod.sym),
-                  classAnnots,
-                  Nil,
-                  N,
-                  Nil,
-                )(mod.toLoc)
-                // Link the class to the module's member symbol. A module overloaded with a
-                // function is stored in the function's `.class` property, as references to the
-                // module expect (see `JSBuilder.shouldBeLifted`), so the class must know it too.
-                clsSym.defn = S(clsDef)
-                clsDef
-            case _ => _defn
-          reportAnnotations(defn, defn.extraAnnotations)
-          val bufferableAnnots = defn.annotations.collect:
-            case annot @ Annot.Bufferable(keepInstances) => keepInstances -> annot
-          if bufferableAnnots.length > 1 then
-            raise(ErrorReport(
-              msg"Only one of bufferable annotation is allowed." -> Loc(bufferableAnnots.map(_._2)) :: Nil,
-              source = Diagnostic.Source.Compilation
-            ))
-          if bufferableAnnots.length >= 1 then
-            if defn.companion.isDefined then
+                Define(FunDefn(td.owner, td.sym, td.tsym, paramLists, bodyBlock)(cfgOverride, td.annotations),
+                  blockImpl(stats, res))
+              case syntax.LetBind | syntax.HandlerBind | syntax.RecordField => fail:
+                ErrorReport(
+                  msg"Unexpected declaration kind '${td.k.str}' in lowering" -> td.toLoc :: Nil,
+                  source = Diagnostic.Source.Compilation)
+          case cls: ClassLikeDef if cls.sym.defn.exists(_.hasDeclareModifier.isDefined) =>
+            // * Declarations have no lowering
+            blockImpl(stats, res)
+          case cls: ClassDef if cls.moduleCompanion.isDefined =>
+            // * Class definitions are pure, but their companions might not be,
+            // * as they may contain static initialization code;
+            // * therefore, we lower classes at the point where the companion is defined,
+            // * if it is defined, rather than at the point where the class is defined.
+            reportAnnotations(cls, cls.extraAnnotations)
+            blockImpl(stats, res)
+          case _defn: ClassLikeDef =>
+            if _defn.owner.isEmpty then loweringCtx.collectScopedSym(_defn.bsym)
+            val defn = _defn match
+              case cls: ClassDef => cls
+              case mod: ModuleOrObjectDef if mod.kind is syntax.Mod => // * Currently, both objects and modules are represented as `ModuleOrObjectDef`s
+                mod.classCompanion match
+                case S(comp) => comp.defn.getOrElse(wat("Module companion without definition", mod.companion))
+                case N =>
+                  val classAnnots = mod.annotations.collect:
+                    case a @ Annot.Modifier(Keyword.`staged` | Keyword.`private` | Keyword.`public`) => a
+                  val clsSym = new ClassSymbol(Tree.DummyTypeDef(syntax.Cls), mod.sym.id)
+                  val clsDef = ClassDef.Plain(mod.owner, syntax.Cls, clsSym,
+                    mod.bsym,
+                    Nil,
+                    N,
+                    ObjBody(Blk(Nil, UnitVal())),
+                    S(mod.sym),
+                    classAnnots,
+                    Nil,
+                    N,
+                    Nil,
+                  )(mod.toLoc)
+                  // Link the class to the module's member symbol. A module overloaded with a
+                  // function is stored in the function's `.class` property, as references to the
+                  // module expect (see `JSBuilder.shouldBeLifted`), so the class must know it too.
+                  clsSym.defn = S(clsDef)
+                  clsDef
+              case _ => _defn
+            reportAnnotations(defn, defn.extraAnnotations)
+            val bufferableAnnots = defn.annotations.collect:
+              case annot @ Annot.Bufferable(keepInstances) => keepInstances -> annot
+            if bufferableAnnots.length > 1 then
               raise(ErrorReport(
-                msg"No companion class is allowed with @buffered or @bufferable." -> defn.toLoc :: Nil,
+                msg"Only one of bufferable annotation is allowed." -> Loc(bufferableAnnots.map(_._2)) :: Nil,
                 source = Diagnostic.Source.Compilation
               ))
-          val bufferable = bufferableAnnots.headOption.map(_._1)
-          // Forbid @buffered classes from having a main parameter list
-          bufferable.foreach: isBufferable =>
-            if !isBufferable && defn.paramsOpt.isDefined then
-              raise(ErrorReport(
-                msg"Buffered classes must not have a main parameter list; use `constructor(...)` syntax instead." -> defn.toLoc :: Nil,
-                source = Diagnostic.Source.Compilation
-              ))
-          def defineClass(parent: Opt[Path], parentParams: Ls[ParamList]): Block =
-            val base = parent.getOrElse(
-              Select(State.globalThisSymbol.asThis, Tree.Ident("Object"))(S(ctx.builtins.Object), defn.toLoc)(false))
-            val clsDef = LoweringCtx.withSuperBase(defn.sym, base).givenIn:
-              val (mtds, publicFlds, privateFlds, ctor) = defn match
-                case pd: PatternDef =>
-                  // Compile the pattern definition into `unapply` and `unapplyStringPrefix`
-                  // methods using the `SplitCompiler`, which transliterate the pattern into
-                  // UCS splits that backtrack without any optimizations.
-                  val compiler = new ups.SplitCompiler
-                  val methods = compiler.compilePattern(pd)
-                  // We only need `owner`, `sym`, `params` and `body`
-                  val mtds = methods.map:
-                    case (sym, params, split) =>
-                      val paramLists = params :: Nil
-                      val bodyBlock = inScopedBlock(ucs.Normalization(this)(split)(Ret))
-                      FunDefn.withFreshSymbol(N, sym, paramLists, bodyBlock)(configOverride = N, annotations = Nil)
-                  // The return type is intended to be consistent with `gatherMembers`
-                  (mtds, Nil, Nil, End())
-                case _ => gatherMembers(defn.body)
-              val mod = defn.companion match
-                case S(sym) =>
-                  sym.defn match
-                  case S(mod: ModuleOrObjectDef) =>
-                    reportAnnotations(mod, mod.extraAnnotations)
-                    mod.ext match
-                    case S(ext) => fail:
-                      ErrorReport(
-                        msg"Modules cannot have an extension clause." -> ext.toLoc :: Nil,
-                        source = Diagnostic.Source.Compilation
-                      )
-                    case N =>
-                    val (mtds, publicFlds, privateFlds, ctor) =
-                      gatherMembers(mod.body)
-                    S(ClsLikeBody(mod.sym, mtds, privateFlds, publicFlds, ctor, mod.annotations))
+            if bufferableAnnots.length >= 1 then
+              if defn.companion.isDefined then
+                raise(ErrorReport(
+                  msg"No companion class is allowed with @buffered or @bufferable." -> defn.toLoc :: Nil,
+                  source = Diagnostic.Source.Compilation
+                ))
+            val bufferable = bufferableAnnots.headOption.map(_._1)
+            // Forbid @buffered classes from having a main parameter list
+            bufferable.foreach: isBufferable =>
+              if !isBufferable && defn.paramsOpt.isDefined then
+                raise(ErrorReport(
+                  msg"Buffered classes must not have a main parameter list; use `constructor(...)` syntax instead." -> defn.toLoc :: Nil,
+                  source = Diagnostic.Source.Compilation
+                ))
+            def defineClass(parent: Opt[Path], parentParams: Ls[ParamList]): Block =
+              val base = parent.getOrElse(
+                Select(State.globalThisSymbol.asThis, Tree.Ident("Object"))(S(ctx.builtins.Object), defn.toLoc)(false))
+              val clsDef = LoweringCtx.withSuperBase(defn.sym, base).givenIn:
+                val (mtds, publicFlds, privateFlds, ctor) = defn match
+                  case pd: PatternDef =>
+                    // Compile the pattern definition into `unapply` and `unapplyStringPrefix`
+                    // methods using the `SplitCompiler`, which transliterate the pattern into
+                    // UCS splits that backtrack without any optimizations.
+                    val compiler = new ups.SplitCompiler
+                    val methods = compiler.compilePattern(pd)
+                    // We only need `owner`, `sym`, `params` and `body`
+                    val mtds = methods.map:
+                      case (sym, params, split) =>
+                        val paramLists = params :: Nil
+                        val bodyBlock = inScopedBlock(ucs.Normalization(this)(split)(Ret))
+                        FunDefn.withFreshSymbol(N, sym, paramLists, bodyBlock)(configOverride = N, annotations = Nil)
+                    // The return type is intended to be consistent with `gatherMembers`
+                    (mtds, Nil, Nil, End())
+                  case _ => gatherMembers(defn.body)
+                val mod = defn.companion match
+                  case S(sym) =>
+                    sym.defn match
+                    case S(mod: ModuleOrObjectDef) =>
+                      reportAnnotations(mod, mod.extraAnnotations)
+                      mod.ext match
+                      case S(ext) => fail:
+                        ErrorReport(
+                          msg"Modules cannot have an extension clause." -> ext.toLoc :: Nil,
+                          source = Diagnostic.Source.Compilation
+                        )
+                      case N =>
+                      val (mtds, publicFlds, privateFlds, ctor) =
+                        gatherMembers(mod.body)
+                      S(ClsLikeBody(mod.sym, mtds, privateFlds, publicFlds, ctor, mod.annotations))
+                    case _ => N
                   case _ => N
-                case _ => N
-              val pctor = defn.ext.fold[Block](End()): ext =>
-                inScopedBlock(parentConstructor(parentParams, ext.args, ext.toLoc))
-              val cfgOverride = defn.extraAnnotations.collectFirst:
-                case Annot.Config(modify) => modify(config)
-              ClsLikeDefn(defn.owner, defn.sym, defn.bsym, defn.ctorSym, defn.kind, defn.paramsOpt, defn.auxParams, parent,
-                mtds, privateFlds, publicFlds, pctor, ctor, mod, bufferable, defn.bsym.asTrm)(cfgOverride, defn.annotations)
-            Define(clsDef, blockImpl(stats, res))
-          defn.ext match
-          case N => defineClass(N, Nil)
-          case S(ext) =>
-            assert(k isnt syntax.Mod) // modules can't extend things and can't have super calls
-            classOf(ext.cls, ext): (clsp, params) =>
-              withClassParent(clsp)(parent => defineClass(S(parent), params))
-        case td: TypeDef => // * Type definitions are erased
-          blockImpl(stats, res)
+                val pctor = defn.ext.fold[Block](End()): ext =>
+                  inScopedBlock(parentConstructor(parentParams, ext.args, ext.toLoc))
+                val cfgOverride = defn.extraAnnotations.collectFirst:
+                  case Annot.Config(modify) => modify(config)
+                ClsLikeDefn(defn.owner, defn.sym, defn.bsym, defn.ctorSym, defn.kind, defn.paramsOpt, defn.auxParams, parent,
+                  mtds, privateFlds, publicFlds, pctor, ctor, mod, bufferable, defn.bsym.asTrm)(cfgOverride, defn.annotations)
+              Define(clsDef, blockImpl(stats, res))
+            defn.ext match
+            case N => defineClass(N, Nil)
+            case S(ext) =>
+              assert(k isnt syntax.Mod) // modules can't extend things and can't have super calls
+              classOf(ext.cls, ext): (clsp, params) =>
+                withClassParent(clsp)(parent => defineClass(S(parent), params))
+          case td: TypeDef => // * Type definitions are erased
+            blockImpl(stats, res)
+        lowerStat4()
     
     blockImpl(imps ::: funs ::: rest, res)(using loweringCtx.withLocalVals(localVals))
   
@@ -713,7 +724,7 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
             targets.map(target => msg"target: ${target.describeKind}" -> target.toLoc),
             source = Diagnostic.Source.Compilation)
       case Nil => fail:
-        ErrorReport(msg"Name not found in wildcard opens: ${ref.id.name}" -> ref.toLoc :: Nil,
+        ErrorReport(msg"Unknown name '${ref.id.name}' (not defined in scope nor in any opened module)" -> ref.toLoc :: Nil,
           source = Diagnostic.Source.Compilation)
       case candidates => fail:
         ErrorReport(msg"Wildcard-open reference '${ref.id.name}' is ambiguous" -> ref.toLoc ::
@@ -987,50 +998,57 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
         // TODO: Does `@untyped` on a primitive make sense? How should be handle it?
         Assign(l, r, k0(l.asSimpleRef))
     
+    // * The bodies of the larger cases below are in `@noinline` local definitions: otherwise, their locals would all
+    // * be part of the frame of this function, which is on the stack once per level of nesting of the input,
+    // * so that moderately large input would overflow the stack (notably in the JS build, whose stack is small).
     trm match
     case st.UnitVal() => k(unit)
     case st.Lit(lit) =>
-      if lit =/= Tree.UnitLit(false) then warnStmt
-      k(Value.Lit(lit)(trm.toLoc))
+      @scala.noinline def lowerCase1(): Block =
+        if lit =/= Tree.UnitLit(false) then warnStmt
+        k(Value.Lit(lit)(trm.toLoc))
+      lowerCase1()
     case st.Ret(res) =>
       returnedTerm(res, loweringCtx.returnType)
     case st.Throw(res) =>
       term(res)(Thrw)
     case st.Label(label, result, body, hasNonLocalContinueDispatch) =>
-      def hasLocalContinue(term: st): Bool = term match
-        case st.Continue(`label`) => true
-        case _ => term.subTerms.iterator.exists(hasLocalContinue)
-      loweringCtx.collectScopedSym(result)
-      val bodyBlock =
-        if !hasNonLocalContinueDispatch then
-          term_nonTail(body)(r => Assign(result, r, Break(label)))
-        else
-          val bodyResult = loweringCtx.registerTempSymbol(N, erasedType = N, "labelBodyResult")
-          val isContinue = loweringCtx.registerTempSymbol(N, erasedType = S(ErasedType.Bool), "labelContinueDispatch")
-          term_nonTail(body): r =>
-            Assign(
-              bodyResult,
-              r,
+      @scala.noinline def lowerCase2(): Block =
+        def hasLocalContinue(term: st): Bool = term match
+          case st.Continue(`label`) => true
+          case _ => term.subTerms.iterator.exists(hasLocalContinue)
+        loweringCtx.collectScopedSym(result)
+        val bodyBlock =
+          if !hasNonLocalContinueDispatch then
+            term_nonTail(body)(r => Assign(result, r, Break(label)))
+          else
+            val bodyResult = loweringCtx.registerTempSymbol(N, erasedType = N, "labelBodyResult")
+            val isContinue = loweringCtx.registerTempSymbol(N, erasedType = S(ErasedType.Bool), "labelContinueDispatch")
+            term_nonTail(body): r =>
               Assign(
-                isContinue,
-                Call(
-                  State.builtinOpsMap("===").asSimpleRef,
-                  (bodyResult.asSimpleRef.asArg :: State.runtimeSymbol.asSimpleRef.selSN("Continue").asArg :: Nil) ne_:: Nil,
-                )(CallMetadata.defaultMlsFun, trm.toLoc),
-                Match(
-                  isContinue.asSimpleRef,
-                  (Case.Lit(Tree.BoolLit(true)) -> Continue(label)) :: Nil,
-                  S(Assign(result, bodyResult.asSimpleRef, Break(label))),
-                  End("label continue-sentinel dispatch")
+                bodyResult,
+                r,
+                Assign(
+                  isContinue,
+                  Call(
+                    State.builtinOpsMap("===").asSimpleRef,
+                    (bodyResult.asSimpleRef.asArg :: State.runtimeSymbol.asSimpleRef.selSN("Continue").asArg :: Nil) ne_:: Nil,
+                  )(CallMetadata.defaultMlsFun, trm.toLoc),
+                  Match(
+                    isContinue.asSimpleRef,
+                    (Case.Lit(Tree.BoolLit(true)) -> Continue(label)) :: Nil,
+                    S(Assign(result, bodyResult.asSimpleRef, Break(label))),
+                    End("label continue-sentinel dispatch")
+                  )
                 )
               )
-            )
-      Label(
-        label,
-        loop = hasLocalContinue(body),
-        bodyBlock,
-        k(result.asSimpleRef)
-      )
+        Label(
+          label,
+          loop = hasLocalContinue(body),
+          bodyBlock,
+          k(result.asSimpleRef)
+        )
+      lowerCase2()
     case st.Break(label, result, value) =>
       value match
         case S(v) => term(v)(r => Assign(result, r, Break(label)))
@@ -1044,31 +1062,37 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
     case Mut(st.Tup(fs)) =>
       args(fs, Nil)(args => k(Tuple(mut = true, args)(trm.toLoc)))
     case st.CtxTup(fs) =>
-      // * This case is currently triggered for code such as `f(using 42)`
-      args(fs, Nil)(args => k(Tuple(mut = false, args)(trm.toLoc)))
+      @scala.noinline def lowerCase3(): Block =
+        // * This case is currently triggered for code such as `f(using 42)`
+        args(fs, Nil)(args => k(Tuple(mut = false, args)(trm.toLoc)))
+      lowerCase3()
     case t @ st.SimpleRef(sym) =>
       ref(t, annots, N, inStmtPos = inStmtPos)(k)
     case t @ st.SelfRef(sym) =>
       ref(t, annots, N, inStmtPos = inStmtPos)(k)
     case t @ st.MemberRef(bms) =>
-      if erroneousRef(t) then compError else t.resolvedTargets.distinct match
-      case Nil =>
-        fail:
-          ErrorReport(msg"Member reference '${bms.nme}' has no resolved target" -> t.toLoc :: Nil,
-            source = Diagnostic.Source.Compilation)
-      case trgt :: Nil =>
-        ref(t, annots, S(trgt), inStmtPos = inStmtPos)(k)
-      case ts =>
-        if strictResolution then fail:
-          ErrorReport(
-            msg"Member reference '${bms.nme}' is ambiguous, as it has multiple resolved targets" -> t.toLoc ::
-              ts.map: t =>
-                msg"target: ${t.describeKind}" -> t.toLoc
-              , S(t), source = Diagnostic.Source.Compilation)
-        else ref(t, annots, N, inStmtPos = inStmtPos)(k)
+      @scala.noinline def lowerCase4(): Block =
+        if erroneousRef(t) then compError else t.resolvedTargets.distinct match
+        case Nil =>
+          fail:
+            ErrorReport(msg"Member reference '${bms.nme}' has no resolved target" -> t.toLoc :: Nil,
+              source = Diagnostic.Source.Compilation)
+        case trgt :: Nil =>
+          ref(t, annots, S(trgt), inStmtPos = inStmtPos)(k)
+        case ts =>
+          if strictResolution then fail:
+            ErrorReport(
+              msg"Member reference '${bms.nme}' is ambiguous, as it has multiple resolved targets" -> t.toLoc ::
+                ts.map: t =>
+                  msg"target: ${t.describeKind}" -> t.toLoc
+                , S(t), source = Diagnostic.Source.Compilation)
+          else ref(t, annots, N, inStmtPos = inStmtPos)(k)
+      lowerCase4()
     case ref: UnresolvedRef =>
-      openSelection(ref)((prefix, member, target) =>
-        setupNamedSelection(prefix, memberIdent(ref.id, member), target, ref.toLoc)(k))
+      @scala.noinline def lowerCase5(): Block =
+        openSelection(ref)((prefix, member, target) =>
+          setupNamedSelection(prefix, memberIdent(ref.id, member), target, ref.toLoc)(k))
+      lowerCase5()
     case Capture(base, thru) =>
       term(base, inStmtPos = inStmtPos)(k)
     case t @ st.Ref(sym) =>
@@ -1131,258 +1155,266 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
           source = Diagnostic.Source.Compilation)
     case st.TyApp(f, ts) => term(f)(k) // * Type arguments are erased
     case app @ st.App(f, arg) =>
-      if app.isErroneous then return compError
+      @scala.noinline def lowerCase6(): Block =
+        if app.isErroneous then return compError
       
-      // Collect chains of App nodes: `f(a)(b)(c)` → (f, [a, b, c])
-      // This allows lowering curried calls as a single `Call` with multiple arg lists.
-      @tailrec
-      def collectAppChain(expr: st, args: Ls[Term]): (st, Ls[Term]) =
-        expr.instantiated match
-        // * Applications of builtin operators, such as `- x` in `(- x)(2)`, are lowered as primitive
-        // * operations by the dedicated case above, so they cannot be part of a curried call chain;
-        // * otherwise, the operator would be lowered as a function value, which, for operators that are
-        // * both unary and binary like `-`, is the binary one.
-        case app @ st.App(Ref(_: BuiltinSymbol), _) => (app, args)
-        case st.App(inner, innerArg) => collectAppChain(inner, innerArg :: args)
-        case st.TyApp(inner, _) => collectAppChain(inner, args) // type args are erased
-        case expr => (expr, args)
-      val (baseF, allArgs) = collectAppChain(f, arg :: Nil)
+        // Collect chains of App nodes: `f(a)(b)(c)` → (f, [a, b, c])
+        // This allows lowering curried calls as a single `Call` with multiple arg lists.
+        @tailrec
+        def collectAppChain(expr: st, args: Ls[Term]): (st, Ls[Term]) =
+          expr.instantiated match
+          // * Applications of builtin operators, such as `- x` in `(- x)(2)`, are lowered as primitive
+          // * operations by the dedicated case above, so they cannot be part of a curried call chain;
+          // * otherwise, the operator would be lowered as a function value, which, for operators that are
+          // * both unary and binary like `-`, is the binary one.
+          case app @ st.App(Ref(_: BuiltinSymbol), _) => (app, args)
+          case st.App(inner, innerArg) => collectAppChain(inner, innerArg :: args)
+          case st.TyApp(inner, _) => collectAppChain(inner, args) // type args are erased
+          case expr => (expr, args)
+        val (baseF, allArgs) = collectAppChain(f, arg :: Nil)
       
-      val isMlsFun = baseF.resolvedSym.fold(baseF.isInstanceOf[st.Lam]):
-        case _: sem.BuiltinSymbol => true
-        case sym: sem.BlockMemberSymbol =>
-          sym.trmImplTree.fold(sym.clsTree.isDefined)(_.k is syntax.Fun)
-        case sym: sem.TermSymbol =>
-          // Methods inside a declared class can have no local `declare` modifier.
-          // Only implementations (and generated constructors) promise the MLscript
-          // calling convention; foreign declarations need undefined normalization.
-          (sym.k is syntax.Fun) && sym.defn.exists(d => !d.hasDeclareModifier.isDefined &&
-            (d.body.isDefined || sym.isInstanceOf[ClassCtorSymbol]))
-        // Do not perform safety check on `MatchSuccess` and `MatchFailure`.
-        case sym => (sym is State.matchSuccessClsSymbol) ||
-          (sym is State.matchFailureClsSymbol)
+        val isMlsFun = baseF.resolvedSym.fold(baseF.isInstanceOf[st.Lam]):
+          case _: sem.BuiltinSymbol => true
+          case sym: sem.BlockMemberSymbol =>
+            sym.trmImplTree.fold(sym.clsTree.isDefined)(_.k is syntax.Fun)
+          case sym: sem.TermSymbol =>
+            // Methods inside a declared class can have no local `declare` modifier.
+            // Only implementations (and generated constructors) promise the MLscript
+            // calling convention; foreign declarations need undefined normalization.
+            (sym.k is syntax.Fun) && sym.defn.exists(d => !d.hasDeclareModifier.isDefined &&
+              (d.body.isDefined || sym.isInstanceOf[ClassCtorSymbol]))
+          // Do not perform safety check on `MatchSuccess` and `MatchFailure`.
+          case sym => (sym is State.matchSuccessClsSymbol) ||
+            (sym is State.matchFailureClsSymbol)
       
-      def conclude(fr: Path) =
-        lowerMultiCall(fr, isMlsFun, annots, allArgs, t.toLoc)(k)
+        def conclude(fr: Path) =
+          lowerMultiCall(fr, isMlsFun, annots, allArgs, t.toLoc)(k)
       
-      // * We have to instantiate `f` again because, if `f` is a Sel, the `term`
-      // * function is not called again with f. See below `Sel` and `SelProj` cases.
-      // * Note: now the instantiation is done by `collectAppChain`.
-      // * EDIT: seems it's no longer needed
-      val instantiated = baseF
+        // * We have to instantiate `f` again because, if `f` is a Sel, the `term`
+        // * function is not called again with f. See below `Sel` and `SelProj` cases.
+        // * Note: now the instantiation is done by `collectAppChain`.
+        // * EDIT: seems it's no longer needed
+        val instantiated = baseF
       
-      instantiated.resolvedSym match
-      case S(sym) =>
-        sym.asBlkMember match
-        case S(ms) =>
-          specialBuiltinSymbols.get(ms) match
-          case S(SpecialBuiltin.RuntimeIntrinsic(runtimeName)) =>
-            return conclude(State.runtimeSymbol.asSimpleRef.selN(Tree.Ident(runtimeName)))
-          case S(SpecialBuiltin.WasmIntrinsic) =>
-            val compileTarget = config.target
-            if compileTarget != CompilationTarget.Wasm then return fail:
-              ErrorReport(
-                msg"WebAssembly intrinsics are not available when targeting ${compileTarget.toString}"
-                  -> t.toLoc :: Nil,
-                source = Diagnostic.Source.Compilation,
-              )
-            def wasmIntrinsicSubterm(owner: Opt[InnerSymbol]): Path = owner match
-              case S(mod: ModuleOrObjectSymbol) =>
-                if mod is ctx.builtins.wasm.module then
-                  State.wasmSymbol.asSimpleRef
-                else
-                  wasmIntrinsicSubterm(mod.defn.flatMap(_.owner)).sel(mod.id, mod)
-              case _ => lastWords(s"Unexpected owner '$owner' while traversing wasm intrinsic path")
-            val tsym = ms.tsym.getOrElse:
-              lastWords(s"wasm intrinsic `${ms.nme}` has a missing `TermSymbol`")
-            return conclude:
-              wasmIntrinsicSubterm(tsym.owner).sel(Tree.Ident(ms.nme), tsym)
-          case S(SpecialBuiltin.DebugPrintStack) =>
-            if !config.effectHandlers.exists(_.debug) then
-              return fail:
+        instantiated.resolvedSym match
+        case S(sym) =>
+          sym.asBlkMember match
+          case S(ms) =>
+            specialBuiltinSymbols.get(ms) match
+            case S(SpecialBuiltin.RuntimeIntrinsic(runtimeName)) =>
+              return conclude(State.runtimeSymbol.asSimpleRef.selN(Tree.Ident(runtimeName)))
+            case S(SpecialBuiltin.WasmIntrinsic) =>
+              val compileTarget = config.target
+              if compileTarget != CompilationTarget.Wasm then return fail:
                 ErrorReport(
-                  msg"Debugging functions are not enabled" ->
-                    t.toLoc :: Nil,
-                  source = Diagnostic.Source.Compilation)
-            return conclude(State.runtimeSymbol.asSimpleRef.selSN("raisePrintStackEffect").withLocOf(baseF))
-          case S(SpecialBuiltin.ScopeLocally) => return
-            // scope.locally only applies to the innermost call; extra args are applied on top
-            if allArgs.length > 1 then
-              subTerm(baseF)(conclude)
-            else
-              arg match
-              case Tup(Fld(FldFlags.benign(), body, N) :: Nil) =>
-                LoweringCtx.nestScoped.givenIn:
-                  val res = block(Nil, R(body))(k)
-                  val scopedSyms = loweringCtx.getCollectedSym
-                  // Put the Scoped in the rest, so that the returned result can be found correctly
-                  Scoped(scopedSyms, res)
-              case _ => fail:
-                ErrorReport(
-                  msg"Unsupported form for scope.locally." ->
-                    t.toLoc :: Nil,
-                  source = Diagnostic.Source.Compilation)
+                  msg"WebAssembly intrinsics are not available when targeting ${compileTarget.toString}"
+                    -> t.toLoc :: Nil,
+                  source = Diagnostic.Source.Compilation,
+                )
+              def wasmIntrinsicSubterm(owner: Opt[InnerSymbol]): Path = owner match
+                case S(mod: ModuleOrObjectSymbol) =>
+                  if mod is ctx.builtins.wasm.module then
+                    State.wasmSymbol.asSimpleRef
+                  else
+                    wasmIntrinsicSubterm(mod.defn.flatMap(_.owner)).sel(mod.id, mod)
+                case _ => lastWords(s"Unexpected owner '$owner' while traversing wasm intrinsic path")
+              val tsym = ms.tsym.getOrElse:
+                lastWords(s"wasm intrinsic `${ms.nme}` has a missing `TermSymbol`")
+              return conclude:
+                wasmIntrinsicSubterm(tsym.owner).sel(Tree.Ident(ms.nme), tsym)
+            case S(SpecialBuiltin.DebugPrintStack) =>
+              if !config.effectHandlers.exists(_.debug) then
+                return fail:
+                  ErrorReport(
+                    msg"Debugging functions are not enabled" ->
+                      t.toLoc :: Nil,
+                    source = Diagnostic.Source.Compilation)
+              return conclude(State.runtimeSymbol.asSimpleRef.selSN("raisePrintStackEffect").withLocOf(baseF))
+            case S(SpecialBuiltin.ScopeLocally) => return
+              // scope.locally only applies to the innermost call; extra args are applied on top
+              if allArgs.length > 1 then
+                subTerm_nonTail(baseF)(conclude)
+              else
+                arg match
+                case Tup(Fld(FldFlags.benign(), body, N) :: Nil) =>
+                  LoweringCtx.nestScoped.givenIn:
+                    val res = block(Nil, R(body))(k)
+                    val scopedSyms = loweringCtx.getCollectedSym
+                    // Put the Scoped in the rest, so that the returned result can be found correctly
+                    Scoped(scopedSyms, res)
+                case _ => fail:
+                  ErrorReport(
+                    msg"Unsupported form for scope.locally." ->
+                      t.toLoc :: Nil,
+                    source = Diagnostic.Source.Compilation)
+            case N =>
           case N =>
         case N =>
-      case N =>
       
-      instantiated match
-      // * Due to whacky JS semantics, we need to make sure that selections leading to a call
-      // * are preserved in the call and not moved to a temporary variable.
-      case sup: st.Super => superReference(sup)(conclude)
-      case sel: NewSel if sel.isClassValue => classOf(sel.prefix, sel)((p, _) => conclude(p))
-      case sel: NewSel => newSelection(sel): (prefix, name, target) =>
-        subTerm_nonTail(prefix): p =>
-          conclude(selectionPath(sel, p, name, target))
-      case ref: UnresolvedRef => openSelection(ref): (prefix, member, target) =>
-        subTerm_nonTail(prefix): p =>
-          conclude(Select(p, memberIdent(ref.id, member))(target, ref.toLoc)(false))
-      case sel @ Sel(prefix, nme) =>
-        subTerm(prefix): p =>
-          conclude(Select(p, nme)(selSymbol(sel), trm.toLoc)(false).withLocOf(sel))
-      case Resolved(sel @ Sel(prefix, nme), sym) =>
-        subTerm(prefix): p =>
-          conclude(Select(p, definitionIdent(nme, sym))(S(sym), trm.toLoc)(false).withLocOf(sel))
-      case sel @ SelProj(prefix, _, nme) =>
-        subTerm(prefix): p =>
-          conclude(Select(p, nme)(N, sel.toLoc)(false))
-      case Resolved(sel @ SelProj(prefix, _, nme), sym) =>
-        subTerm(prefix): p =>
-          conclude(Select(p, definitionIdent(nme, sym))(S(sym), trm.toLoc)(false).withLocOf(sel))
-      case _ => subTerm(baseF)(conclude)
+        instantiated match
+        // * Due to whacky JS semantics, we need to make sure that selections leading to a call
+        // * are preserved in the call and not moved to a temporary variable.
+        case sup: st.Super => superReference(sup)(conclude)
+        case sel: NewSel if sel.isClassValue => classOf(sel.prefix, sel)((p, _) => conclude(p))
+        case sel: NewSel => newSelection(sel): (prefix, name, target) =>
+          subTerm_nonTail(prefix): p =>
+            conclude(selectionPath(sel, p, name, target))
+        case ref: UnresolvedRef => openSelection(ref): (prefix, member, target) =>
+          subTerm_nonTail(prefix): p =>
+            conclude(Select(p, memberIdent(ref.id, member))(target, ref.toLoc)(false))
+        case sel @ Sel(prefix, nme) =>
+          subTerm_nonTail(prefix): p =>
+            conclude(Select(p, nme)(selSymbol(sel), trm.toLoc)(false).withLocOf(sel))
+        case Resolved(sel @ Sel(prefix, nme), sym) =>
+          subTerm_nonTail(prefix): p =>
+            conclude(Select(p, definitionIdent(nme, sym))(S(sym), trm.toLoc)(false).withLocOf(sel))
+        case sel @ SelProj(prefix, _, nme) =>
+          subTerm_nonTail(prefix): p =>
+            conclude(Select(p, nme)(N, sel.toLoc)(false))
+        case Resolved(sel @ SelProj(prefix, _, nme), sym) =>
+          subTerm_nonTail(prefix): p =>
+            conclude(Select(p, definitionIdent(nme, sym))(S(sym), trm.toLoc)(false).withLocOf(sel))
+        case _ => subTerm_nonTail(baseF)(conclude)
+      lowerCase6()
     case h @ Handle(lhs, rhs, as, cls, defs, bod) =>
-      if config.effectHandlers.isEmpty then
-        return fail:
-          ErrorReport(
-            msg"Effect handlers are not enabled" ->
-            h.toLoc :: Nil,
-            source = Diagnostic.Source.Compilation)
-      val handlers = defs.map {
-        case HandlerTermDefinition(resumeSym, td) => td.body match
-          case None =>
-            raise(ErrorReport(msg"Handler function definitions cannot be empty" -> td.toLoc :: Nil))
-            N
-          case Some(bod) =>
-            reportAnnotations(td, td.annotations)
-            val (paramLists, bodyBlock) = setupFunctionDef(td.params, bod, S(td.sym.nme), td.tsym.declaredResultType)
-            S(Handler(td.sym, resumeSym, paramLists, bodyBlock))
-      }.collect{ case Some(v) => v }
-      loweringCtx.collectScopedSym(lhs)
-      val resSym = loweringCtx.registerTempSymbol(S(t), erasedType = N)
-      subTerm(rhs): par =>
-        subTerms(as): asr =>
-          HandleBlock(lhs, resSym, par, asr, cls, handlers,
-            inScopedBlock(returnedTerm(bod, N)),
-            k(resSym.asSimpleRef))
+      @scala.noinline def lowerCase7(): Block =
+        if config.effectHandlers.isEmpty then
+          return fail:
+            ErrorReport(
+              msg"Effect handlers are not enabled" ->
+              h.toLoc :: Nil,
+              source = Diagnostic.Source.Compilation)
+        val handlers = defs.map {
+          case HandlerTermDefinition(resumeSym, td) => td.body match
+            case None =>
+              raise(ErrorReport(msg"Handler function definitions cannot be empty" -> td.toLoc :: Nil))
+              N
+            case Some(bod) =>
+              reportAnnotations(td, td.annotations)
+              val (paramLists, bodyBlock) = setupFunctionDef(td.params, bod, S(td.sym.nme), td.tsym.declaredResultType)
+              S(Handler(td.sym, resumeSym, paramLists, bodyBlock))
+        }.collect{ case Some(v) => v }
+        loweringCtx.collectScopedSym(lhs)
+        val resSym = loweringCtx.registerTempSymbol(S(t), erasedType = N)
+        subTerm_nonTail(rhs): par =>
+          subTerms(as): asr =>
+            HandleBlock(lhs, resSym, par, asr, cls, handlers,
+              inScopedBlock(returnedTerm(bod, N)),
+              k(resSym.asSimpleRef))
+      lowerCase7()
     case st.Blk(sts, res) => block(sts, R(res), inStmtPos = inStmtPos)(k)
     case Assgn(lhs, rhs) =>
-      // * An assignment LHS is an l-value: normal term lowering would read the
-      // * selected field, possibly with access instrumentation, while here we
-      // * need the selected prefix/name/symbol in order to emit `AssignField`.
-      // * Still, resolver expansions matter: `Resolved(lhs, sym)` carries the
-      // * disambiguated member symbol needed for private fields and overloads.
-      val (target, resolvedSelectionSymbol) = lhs.withoutCaptures.instantiated match
-        case Resolved(inner, sym) => inner -> S(sym)
-        case target => target -> N
-      target match
-      case SimpleRef(sym) =>
-        subTerm(rhs): r =>
-          assignSymbol(sym, sym, r, k(unit), trm.toLoc)
-      case Ref(sym) =>
-        subTerm(rhs): r =>
-          assignSymbol(resolvedSelectionSymbol.getOrElse(sym), sym, r, k(unit), trm.toLoc)
-      case ref: MemberRef =>
-        if erroneousRef(ref) then compError else ref.resolvedTargets.distinct match
-          case target :: Nil =>
-            subTerm(rhs): r =>
-              assignSymbol(target, ref.sym, r, k(unit), trm.toLoc)
-          case _ => fail:
-            ErrorReport(msg"Assignment requires one resolved member" -> ref.toLoc :: Nil,
-              source = Diagnostic.Source.Compilation)
-      case ref: UnresolvedRef =>
-        openSelection(ref): (prefix, member, target) =>
+      @scala.noinline def lowerCase8(): Block =
+        // * An assignment LHS is an l-value: normal term lowering would read the
+        // * selected field, possibly with access instrumentation, while here we
+        // * need the selected prefix/name/symbol in order to emit `AssignField`.
+        // * Still, resolver expansions matter: `Resolved(lhs, sym)` carries the
+        // * disambiguated member symbol needed for private fields and overloads.
+        val (target, resolvedSelectionSymbol) = lhs.withoutCaptures.instantiated match
+          case Resolved(inner, sym) => inner -> S(sym)
+          case target => target -> N
+        target match
+        case SimpleRef(sym) =>
+          subTerm_nonTail(rhs): r =>
+            assignSymbol(sym, sym, r, k(unit), trm.toLoc)
+        case Ref(sym) =>
+          subTerm_nonTail(rhs): r =>
+            assignSymbol(resolvedSelectionSymbol.getOrElse(sym), sym, r, k(unit), trm.toLoc)
+        case ref: MemberRef =>
+          if erroneousRef(ref) then compError else ref.resolvedTargets.distinct match
+            case target :: Nil =>
+              subTerm_nonTail(rhs): r =>
+                assignSymbol(target, ref.sym, r, k(unit), trm.toLoc)
+            case _ => fail:
+              ErrorReport(msg"Assignment requires one resolved member" -> ref.toLoc :: Nil,
+                source = Diagnostic.Source.Compilation)
+        case ref: UnresolvedRef =>
+          openSelection(ref): (prefix, member, target) =>
+            target match
+              case S(sym: TermSymbol) =>
+                subTerm_nonTail(prefix): p =>
+                  subTerm_nonTail(rhs): r =>
+                    AssignField(p, memberIdent(ref.id, member), castTo(r, sym.erasedType, ref.toLoc), k(unit))(S(sym))
+              case N if ref.resolvedTargets.forall(_.isInstanceOf[TermSymbol]) =>
+                subTerm_nonTail(prefix): p =>
+                  subTerm_nonTail(rhs): r =>
+                    AssignField(p, memberIdent(ref.id, member), r, k(unit))(N)
+              case _ => fail:
+                ErrorReport(msg"Assignment requires a term member" -> ref.toLoc :: Nil,
+                  source = Diagnostic.Source.Compilation)
+        case sel: NewSel => newSelection(sel): (prefix, name, target) =>
           target match
+            case N if sel.tupleIndex.nonEmpty =>
+              subTerm_nonTail(prefix): p =>
+                subTerm_nonTail(rhs): r =>
+                  AssignDynField(p, Value.Lit(Tree.IntLit(BigInt(sel.tupleIndex.get)))(trm.toLoc), true, r, k(unit))
             case S(sym: TermSymbol) =>
               subTerm_nonTail(prefix): p =>
                 subTerm_nonTail(rhs): r =>
-                  AssignField(p, memberIdent(ref.id, member), castTo(r, sym.erasedType, ref.toLoc), k(unit))(S(sym))
-            case N if ref.resolvedTargets.forall(_.isInstanceOf[TermSymbol]) =>
+                  AssignField(p, name, castTo(r, sym.erasedType, sel.toLoc), k(unit))(S(sym))
+            case N if sel.resolvedTargets.forall(_.isInstanceOf[TermSymbol]) =>
               subTerm_nonTail(prefix): p =>
                 subTerm_nonTail(rhs): r =>
-                  AssignField(p, memberIdent(ref.id, member), r, k(unit))(N)
+                  AssignField(p, name, r, k(unit))(N)
             case _ => fail:
-              ErrorReport(msg"Assignment requires a term member" -> ref.toLoc :: Nil,
+              ErrorReport(msg"Assignment requires a term member" -> sel.toLoc :: Nil,
                 source = Diagnostic.Source.Compilation)
-      case sel: NewSel => newSelection(sel): (prefix, name, target) =>
-        target match
-          case N if sel.tupleIndex.nonEmpty =>
-            subTerm_nonTail(prefix): p =>
-              subTerm_nonTail(rhs): r =>
-                AssignDynField(p, Value.Lit(Tree.IntLit(BigInt(sel.tupleIndex.get)))(trm.toLoc), true, r, k(unit))
-          case S(sym: TermSymbol) =>
-            subTerm_nonTail(prefix): p =>
-              subTerm_nonTail(rhs): r =>
-                AssignField(p, name, castTo(r, sym.erasedType, sel.toLoc), k(unit))(S(sym))
-          case N if sel.resolvedTargets.forall(_.isInstanceOf[TermSymbol]) =>
-            subTerm_nonTail(prefix): p =>
-              subTerm_nonTail(rhs): r =>
-                AssignField(p, name, r, k(unit))(N)
-          case _ => fail:
-            ErrorReport(msg"Assignment requires a term member" -> sel.toLoc :: Nil,
-              source = Diagnostic.Source.Compilation)
-      case sel @ Sel(prefix, nme) =>
-        subTerm(prefix): p =>
-          subTerm_nonTail(rhs): r =>
-            AssignField(
-              p,
-              nme,
-              castTo(r, fieldErasedType(resolvedSelectionSymbol), sel.toLoc),
-              k(unit),
-            )(resolvedSelectionSymbol)
-      case sel @ SynthSel(prefix, nme) =>
-        // * See the doc in the `term` case for `SynthSel` for why we fall back to `sel.sym` here
-        val sym = resolvedSelectionSymbol match
-          case S(sym) => S(sym)
-          case N => sel.sym match
-            case S(sym: DefinitionSymbol[?]) => S(sym)
-            case _ => N
-        softAssert(sym.nonEmpty, s"Missing symbol for synthetic assignment target ${sel.showDbg}")
-        subTerm(prefix): p =>
-          subTerm_nonTail(rhs): r =>
-            AssignField(p, memberIdent(nme, sel.sym), castTo(r, fieldErasedType(sym), sel.toLoc), k(unit))(sym)
-      case sel @ DynSel(prefix, fld, ai, _) =>
-        subTerm(prefix): p =>
-          subTerm_nonTail(fld): f =>
+        case sel @ Sel(prefix, nme) =>
+          subTerm_nonTail(prefix): p =>
             subTerm_nonTail(rhs): r =>
-              AssignDynField(p, f, ai, r, k(unit))
-      case sel @ SelProj(prefix, _, proj) =>
-        subTerm(prefix): p =>
-          subTerm_nonTail(rhs): r =>
-            AssignField(
-              p,
-              memberIdent(proj, sel.sym),
-              castTo(r, fieldErasedType(resolvedSelectionSymbol), sel.toLoc),
-              k(unit),
-            )(resolvedSelectionSymbol)
-      case _ => fail:
-        ErrorReport(
-          msg"Unexpected left-hand side in assignment (${lhs.describe})" -> lhs.toLoc :: Nil, S(lhs),
-          source = Diagnostic.Source.Compilation)
+              AssignField(
+                p,
+                nme,
+                castTo(r, fieldErasedType(resolvedSelectionSymbol), sel.toLoc),
+                k(unit),
+              )(resolvedSelectionSymbol)
+        case sel @ SynthSel(prefix, nme) =>
+          // * See the doc in the `term` case for `SynthSel` for why we fall back to `sel.sym` here
+          val sym = resolvedSelectionSymbol match
+            case S(sym) => S(sym)
+            case N => sel.sym match
+              case S(sym: DefinitionSymbol[?]) => S(sym)
+              case _ => N
+          softAssert(sym.nonEmpty, s"Missing symbol for synthetic assignment target ${sel.showDbg}")
+          subTerm_nonTail(prefix): p =>
+            subTerm_nonTail(rhs): r =>
+              AssignField(p, memberIdent(nme, sel.sym), castTo(r, fieldErasedType(sym), sel.toLoc), k(unit))(sym)
+        case sel @ DynSel(prefix, fld, ai, _) =>
+          subTerm_nonTail(prefix): p =>
+            subTerm_nonTail(fld): f =>
+              subTerm_nonTail(rhs): r =>
+                AssignDynField(p, f, ai, r, k(unit))
+        case sel @ SelProj(prefix, _, proj) =>
+          subTerm_nonTail(prefix): p =>
+            subTerm_nonTail(rhs): r =>
+              AssignField(
+                p,
+                memberIdent(proj, sel.sym),
+                castTo(r, fieldErasedType(resolvedSelectionSymbol), sel.toLoc),
+                k(unit),
+              )(resolvedSelectionSymbol)
+        case _ => fail:
+          ErrorReport(
+            msg"Unexpected left-hand side in assignment (${lhs.describe})" -> lhs.toLoc :: Nil, S(lhs),
+            source = Diagnostic.Source.Compilation)
+      lowerCase8()
       
     case st.Lam(params, body) =>
-      warnStmt
-      val (paramLists, bodyBlock) = setupFunctionDef(params :: Nil, body, N, N)
-      val affineAnnots = annots.collect:
-        case a @ Annot.Affine(0) => a
-      if k.isInstanceOf[TailOp] || bodyBlock.size <= 5
-      then k(Lambda(paramLists.head, bodyBlock)(affineAnnots, trm.toLoc))
-      else
-        val lamSym = new BlockMemberSymbol("lambda", Nil, false)
-        loweringCtx.collectScopedSym(lamSym)
-        val lamDef = FunDefn.withFreshSymbol(N, lamSym, paramLists, bodyBlock)(configOverride = N, annotations = affineAnnots)
-        Define(
-          lamDef,
-          k(lamDef.asPath))
+      @scala.noinline def lowerCase9(): Block =
+        warnStmt
+        val (paramLists, bodyBlock) = setupFunctionDef(params :: Nil, body, N, N)
+        val affineAnnots = annots.collect:
+          case a @ Annot.Affine(0) => a
+        if k.isInstanceOf[TailOp] || bodyBlock.size <= 5
+        then k(Lambda(paramLists.head, bodyBlock)(affineAnnots, trm.toLoc))
+        else
+          val lamSym = new BlockMemberSymbol("lambda", Nil, false)
+          loweringCtx.collectScopedSym(lamSym)
+          val lamDef = FunDefn.withFreshSymbol(N, lamSym, paramLists, bodyBlock)(configOverride = N, annotations = affineAnnots)
+          Define(
+            lamDef,
+            k(lamDef.asPath))
+      lowerCase9()
     
     
     case iftrm: st.IfLike => ucs.Normalization(this)(iftrm)(k)
@@ -1394,38 +1426,48 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
     case sel: NewSel if sel.isClassValue => classOf(sel.prefix, sel)((p, _) => k(p))
     case sup: st.Super => superReference(sup)(k)
     case sel: NewSel => newSelection(sel): (prefix, name, target) =>
-      if sel.tupleIndex.nonEmpty then subTerm_nonTail(prefix)(p => k(selectionPath(sel, p, name, target)))
-      else setupNamedSelection(prefix, name, target, sel.toLoc)(k)
+      @scala.noinline def lowerCase10(): Block =
+        if sel.tupleIndex.nonEmpty then subTerm_nonTail(prefix)(p => k(selectionPath(sel, p, name, target)))
+        else setupNamedSelection(prefix, name, target, sel.toLoc)(k)
+      lowerCase10()
     
     case sel @ Sel(prefix, nme) =>
-      if sel.isErroneous then compError else
-        setupSelection(prefix, nme, selSymbol(sel), sel.toLoc)(k)
+      @scala.noinline def lowerCase11(): Block =
+        if sel.isErroneous then compError else
+          setupSelection(prefix, nme, selSymbol(sel), sel.toLoc)(k)
+      lowerCase11()
     case Resolved(sel @ Sel(prefix, nme), sym) =>
       setupSelection(prefix, nme, S(sym), sel.toLoc)(k)
     
     case sel @ SynthSel(prefix, nme) =>
-      // * Not using `setupSelection` as these selections are not meant to be sanity-checked
-      // * Unlike source `Sel`s, compiler-synthesized selections may carry a known
-      // * member symbol directly in `sel.sym` without being wrapped in `Resolved`.
-      // * This reflects the current IR convention: `sel.sym` records the selected
-      // * member/representative, while `Resolved(sel, sym)` records a disambiguated
-      // * definition when one exists. Do not use this fallback for ordinary `Sel`
-      // * lowering unless that convention is changed at the source.
-      subTerm(prefix): p =>
-        k(Select(p, memberIdent(nme, sel.sym))(sel.sym.flatMap:
-          case s: DefinitionSymbol[?] => S(s)
-          case bms: BlockMemberSymbol => bms.asTrm // TODO: clean up logic
-          case err: ErrorSymbol => N
-        , trm.toLoc)(false))
+      @scala.noinline def lowerCase12(): Block =
+        // * Not using `setupSelection` as these selections are not meant to be sanity-checked
+        // * Unlike source `Sel`s, compiler-synthesized selections may carry a known
+        // * member symbol directly in `sel.sym` without being wrapped in `Resolved`.
+        // * This reflects the current IR convention: `sel.sym` records the selected
+        // * member/representative, while `Resolved(sel, sym)` records a disambiguated
+        // * definition when one exists. Do not use this fallback for ordinary `Sel`
+        // * lowering unless that convention is changed at the source.
+        subTerm_nonTail(prefix): p =>
+          k(Select(p, memberIdent(nme, sel.sym))(sel.sym.flatMap:
+            case s: DefinitionSymbol[?] => S(s)
+            case bms: BlockMemberSymbol => bms.asTrm // TODO: clean up logic
+            case err: ErrorSymbol => N
+          , trm.toLoc)(false))
+      lowerCase12()
     case Resolved(sel @ SynthSel(prefix, nme), sym) =>
-      // * Not using `setupSelection` as these selections are not meant to be sanity-checked
-      subTerm(prefix): p =>
-        k(Select(p, definitionIdent(nme, sym))(S(sym), trm.toLoc)(false))
+      @scala.noinline def lowerCase13(): Block =
+        // * Not using `setupSelection` as these selections are not meant to be sanity-checked
+        subTerm_nonTail(prefix): p =>
+          k(Select(p, definitionIdent(nme, sym))(S(sym), trm.toLoc)(false))
+      lowerCase13()
     
     case DynSel(prefix, fld, ai, _) =>
-      subTerm(prefix): p =>
-        subTerm_nonTail(fld): f =>
-          k(DynSelect(p, f, ai)(trm.toLoc))
+      @scala.noinline def lowerCase14(): Block =
+        subTerm_nonTail(prefix): p =>
+          subTerm_nonTail(fld): f =>
+            k(DynSelect(p, f, ai)(trm.toLoc))
+      lowerCase14()
       
       
     case DynNew(cls, args) =>
@@ -1433,32 +1475,36 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
     case Mut(DynNew(cls, args)) =>
       subTerm(cls)(sr => lowerMultiInstantiate(true, sr, getClassParamLists(sr), args, annots, trm.toLoc)(k))
     case nw @ (_: New | Mut(_: New)) =>
-      val (mut, cls, as, rft, nwtrm) = nw match
-        case nwtrm @ New(c, a, r) => (false, c, a, r, nwtrm)
-        case Mut(nwtrm @ New(c, a, r)) => (true, c, a, r, nwtrm)
-        case _ => spuriousWarning
-      classOf(cls, nwtrm): (sr, params) =>
-        rft match
-        case N => lowerMultiInstantiate(mut, sr, params, as, annots, trm.toLoc)(k)
-        case S((isym, rft)) =>
-          val sym = isym.defn.get.bsym
-          loweringCtx.collectScopedSym(sym)
-          withClassParent(sr): parent =>
-            val clsDef = LoweringCtx.withSuperBase(isym, parent).givenIn:
-              val (mtds, publicFlds, privateFlds, ctor) = gatherMembers(rft)
-              val pctor = parentConstructor(params, as, nw.toLoc)
-              ClsLikeDefn(N, isym, sym, N, syntax.Cls, N, Nil, S(parent),
-                mtds, privateFlds, publicFlds, pctor, ctor, N, N, N)(N, Nil)
-            val inner = new New(sym.ref().resolved(isym), Nil, N)(FlowSymbol.neww(), N)
-            Define(clsDef, term_nonTail(if mut then Mut(inner) else inner)(k))
+      @scala.noinline def lowerCase15(): Block =
+        val (mut, cls, as, rft, nwtrm) = nw match
+          case nwtrm @ New(c, a, r) => (false, c, a, r, nwtrm)
+          case Mut(nwtrm @ New(c, a, r)) => (true, c, a, r, nwtrm)
+          case _ => spuriousWarning
+        classOf(cls, nwtrm): (sr, params) =>
+          rft match
+          case N => lowerMultiInstantiate(mut, sr, params, as, annots, trm.toLoc)(k)
+          case S((isym, rft)) =>
+            val sym = isym.defn.get.bsym
+            loweringCtx.collectScopedSym(sym)
+            withClassParent(sr): parent =>
+              val clsDef = LoweringCtx.withSuperBase(isym, parent).givenIn:
+                val (mtds, publicFlds, privateFlds, ctor) = gatherMembers(rft)
+                val pctor = parentConstructor(params, as, nw.toLoc)
+                ClsLikeDefn(N, isym, sym, N, syntax.Cls, N, Nil, S(parent),
+                  mtds, privateFlds, publicFlds, pctor, ctor, N, N, N)(N, Nil)
+              val inner = new New(sym.ref().resolved(isym), Nil, N)(FlowSymbol.neww(), N)
+              Define(clsDef, term_nonTail(if mut then Mut(inner) else inner)(k))
+      lowerCase15()
       
     case Try(sub, finallyDo) =>
-      val l = loweringCtx.registerTempSymbol(S(sub), erasedType = N)
-      TryBlock(
-        subTerm_nonTail(sub)(p => Assign(l, p, End())),
-        subTerm_nonTail(finallyDo)(_ => End()),
-        k(l.asSimpleRef)
-      )
+      @scala.noinline def lowerCase16(): Block =
+        val l = loweringCtx.registerTempSymbol(S(sub), erasedType = N)
+        TryBlock(
+          subTerm_nonTail(sub)(p => Assign(l, p, End())),
+          subTerm_nonTail(finallyDo)(_ => End()),
+          k(l.asSimpleRef)
+        )
+      lowerCase16()
     
     case Quoted(body) => quote(body)(k)
     
@@ -1469,22 +1515,32 @@ class Lowering()(using Config, TL, Raise, State, Ctx, SymbolPrinter)(using Erasu
       setupSelection(prefix, proj, S(sym), sp.toLoc)(k)
     case Resolved(inner, sym) => TODO(s"lowering for Resolved($inner)")
     case Region(reg, body) =>
-      loweringCtx.collectScopedSym(reg)
-      Assign(reg, Instantiate(mut = true, Select(State.globalThisSymbol.asThis, Tree.Ident("Region"))(N, trm.toLoc)(false), Nil :: Nil)(InstantiateMetadata.empty, trm.toLoc),
-        term_nonTail(body)(k))
+      @scala.noinline def lowerCase17(): Block =
+        loweringCtx.collectScopedSym(reg)
+        Assign(reg, Instantiate(mut = true, Select(State.globalThisSymbol.asThis, Tree.Ident("Region"))(N, trm.toLoc)(false), Nil :: Nil)(InstantiateMetadata.empty, trm.toLoc),
+          term_nonTail(body)(k))
+      lowerCase17()
     case RegRef(reg, value) =>
-      plainArgs(reg :: value :: Nil): args =>
-        k(Instantiate(mut = true, Select(State.globalThisSymbol.asThis, Tree.Ident("Ref"))(N, trm.toLoc)(false), args :: Nil)(InstantiateMetadata.empty, trm.toLoc))
+      @scala.noinline def lowerCase18(): Block =
+        plainArgs(reg :: value :: Nil): args =>
+          k(Instantiate(mut = true, Select(State.globalThisSymbol.asThis, Tree.Ident("Ref"))(N, trm.toLoc)(false), args :: Nil)(InstantiateMetadata.empty, trm.toLoc))
+      lowerCase18()
     case Drop(ref) =>
-      subTerm(ref): _ =>
-        k(unit)
+      @scala.noinline def lowerCase19(): Block =
+        subTerm_nonTail(ref): _ =>
+          k(unit)
+      lowerCase19()
     case Deref(ref) =>
-      subTerm(ref): r =>
-        k(Select(r, Tree.Ident("value"))(N, trm.toLoc)(false))
+      @scala.noinline def lowerCase20(): Block =
+        subTerm_nonTail(ref): r =>
+          k(Select(r, Tree.Ident("value"))(N, trm.toLoc)(false))
+      lowerCase20()
     case SetRef(lhs, rhs) =>
-      subTerm(lhs): ref =>
-        subTerm_nonTail(rhs): value =>
-          AssignField(ref, Tree.Ident("value"), value, k(value))(N)
+      @scala.noinline def lowerCase21(): Block =
+        subTerm_nonTail(lhs): ref =>
+          subTerm_nonTail(rhs): value =>
+            AssignField(ref, Tree.Ident("value"), value, k(value))(N)
+      lowerCase21()
     
     case Mut(Rcd(mut, stats)) => // TODO: warn when in statement position
       // * Note: I don't think this is supposed to happen...

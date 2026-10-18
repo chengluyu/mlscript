@@ -16,14 +16,13 @@ open Option
 :sjs
 None isDefined()
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
+//│ import runtime1 from "./../../mlscript-compile/Runtime.mjs";
 //│ let x;
 //│ x = Option.None;
 //│ if (x instanceof Option.Some.class) {
 //│   return true
-//│ } else if (x instanceof Option.None.class) {
-//│   return false
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ } else if (x instanceof Option.None.class) { return false }
+//│ throw runtime1.matchError("line 12", x);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = false
 

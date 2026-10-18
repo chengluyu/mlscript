@@ -107,7 +107,7 @@ h(42)
 
 :re
 h(41)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value Some(41) (at line 97)
 
 
 

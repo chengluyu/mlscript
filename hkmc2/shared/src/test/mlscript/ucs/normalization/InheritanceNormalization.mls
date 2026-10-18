@@ -9,7 +9,7 @@ class B extends A
 let f = case
   A then "A"
   B then "B"
-//│ f = fun
+//│ f = fun f
 
 f(new A)
 //│ = "A"
@@ -46,7 +46,7 @@ let f = case
 //│           return "A"
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 35", caseScrut)
 //│   end
 //│ };
 //│ set f⁰ = lambda⁰;

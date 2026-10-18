@@ -22,13 +22,13 @@ case Add(0, 0) then 1
 //│             0 =>
 //│               return 1
 //│             else
-//│               throw new globalThis⁰.Error⁰("match error")
+//│               throw runtime⁰.matchError⁰("line 9", caseScrut)
 //│           end
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 9", caseScrut)
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 9", caseScrut)
 //│   end
 //│ };
 //│ return lambda⁰
@@ -93,7 +93,7 @@ case @compile Add(0, 0) then 1
 //│     true =>
 //│       return 1
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 39", matchSuccess)
 //│   end
 //│ };
 //│ return lambda³
@@ -134,11 +134,11 @@ case @compile (Box(0) | Box(1)) then 1
 //│             true =>
 //│               return 1
 //│             else
-//│               throw new globalThis⁰.Error⁰("match error")
+//│               throw runtime⁰.matchError⁰("line 107", false)
 //│           end
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 107", false)
 //│   end
 //│ };
 //│ return lambda⁴

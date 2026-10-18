@@ -145,10 +145,10 @@ test(p) + f(p) + test(AA(AA(AA(10)))) + test(B)
 //│         AA¹ =>
 //│           return 0
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 33")
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 33")
 //│   end
 //│ };
 //│ set tmp = AA⁰(10);

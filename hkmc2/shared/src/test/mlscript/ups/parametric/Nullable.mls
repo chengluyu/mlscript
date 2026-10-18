@@ -39,7 +39,7 @@ mightBeInt of null
 
 :re
 mightBeInt of "hello"
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value false (at line 32)
 
 import "../../../mlscript-compile/Option.mls"
 
@@ -76,4 +76,4 @@ toIntOption of null
 
 :re
 toIntOption of "hello"
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure("never") (at line 69)

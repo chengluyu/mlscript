@@ -20,11 +20,7 @@ if
   x then 0
   y then 0
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ if (x === true) {
-//│   return 0
-//│ }
-//│ if (y === true) { return 0 }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (x === true) { return 0 } if (y === true) { return 0 } throw runtime.matchError("line 20", x);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 0
 
@@ -34,11 +30,7 @@ if
   x then 0
   y then 1
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ if (x === true) {
-//│   return 0
-//│ }
-//│ if (y === true) { return 1 }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (x === true) { return 0 } if (y === true) { return 1 } throw runtime.matchError("line 30", x);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 0
 
@@ -76,7 +68,7 @@ if
 //│   if (runtime.Tuple.isArrayLike(y) && y.length === 1) {
 //│     element0$ = runtime.checkCall(runtime.Tuple.get(y, 0));
 //│     tmp = 1 + element0$;
-//│   } else { throw globalThis.Object.freeze(new globalThis.Error("match error")) }
+//│   } else { throw runtime.checkCall(runtime.matchError("line 44", y)) }
 //│ }
 //│ block$res4 = tmp;
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————

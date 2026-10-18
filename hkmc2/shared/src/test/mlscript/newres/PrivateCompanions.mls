@@ -211,14 +211,14 @@ open Hidden
 
 :e
 Alone
-//│ ╔══[COMPILATION ERROR] Name not found in wildcard opens: Alone
+//│ ╔══[COMPILATION ERROR] Unknown name 'Alone' (not defined in scope nor in any opened module)
 //│ ║  l.213: 	Alone
 //│ ╙──       	^^^^^
 //│ ═══[RUNTIME ERROR] This code cannot be run as its compilation yielded an error.
 
 :e
 Point(5)
-//│ ╔══[COMPILATION ERROR] Name not found in wildcard opens: Point
+//│ ╔══[COMPILATION ERROR] Unknown name 'Point' (not defined in scope nor in any opened module)
 //│ ║  l.220: 	Point(5)
 //│ ╙──       	^^^^^
 //│ ═══[RUNTIME ERROR] This code cannot be run as its compilation yielded an error.

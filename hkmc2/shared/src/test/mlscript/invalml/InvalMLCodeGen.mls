@@ -192,7 +192,7 @@ fun nott = case
 //│       case false:
 //│         return true;
 //│     }
-//│     throw globalThis.Object.freeze(new globalThis.Error("match error"))
+//│     throw runtime.matchError("line 182", caseScrut)
 //│   });
 //│   return lambda2
 //│ };
@@ -205,10 +205,8 @@ nott of false
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
 //│ if (false === true) {
 //│   return false
-//│ } else if (false === false) {
-//│   return true
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ } else if (false === false) { return true }
+//│ throw runtime.matchError("line 182", false);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = true
 //│ Type: Bool

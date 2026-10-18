@@ -50,7 +50,7 @@ fun trimStart(str) =
 //│ ╔══[COMPILATION ERROR] Unrecognized pattern (‹erroneous syntax›).
 //│ ║  l.43: 	  if str is (@compile((" " | "\t") ~ rest)) then trimStart(rest) else str
 //│ ╙──      	                                          ^
-//│ ╔══[COMPILATION ERROR] Name not found in wildcard opens: rest
+//│ ╔══[COMPILATION ERROR] Unknown name 'rest' (not defined in scope nor in any opened module)
 //│ ║  l.43: 	  if str is (@compile((" " | "\t") ~ rest)) then trimStart(rest) else str
 //│ ╙──      	                                                           ^^^^
 

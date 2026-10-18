@@ -121,10 +121,10 @@ f(p())
 //│           set y = arg$Y$0$;
 //│           return y
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 63")
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 63")
 //│   end
 //│ };
 //│ set tmp = p$p⁰();

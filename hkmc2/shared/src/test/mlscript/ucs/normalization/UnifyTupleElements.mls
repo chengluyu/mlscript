@@ -44,12 +44,12 @@ foo([None, Some(1), Some(2)])
 
 :re
 foo([Some(0)])
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value [Some(0)] (at line 33)
 
 :re
 foo([Some(0), Some(1), Some(2)])
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value [Some(0), Some(1), Some(2)] (at line 33)
 
 :re
 foo([])
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value [] (at line 33)

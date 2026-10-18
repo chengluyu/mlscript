@@ -544,7 +544,7 @@ c(mk(7))
 //│     AA¹ =>
 //│       return p.x⁰
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 496")
 //│   end
 //│ };
 //│ define c⁰ as fun c¹(p) {
@@ -647,7 +647,7 @@ c(mk(7))
 //│     AA¹ =>
 //│       return p.x⁰
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 598")
 //│   end
 //│ };
 //│ define c² as fun c³(p) {
@@ -721,7 +721,7 @@ c(mk(7))
 //│     AA¹ =>
 //│       return p.x⁰
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 682")
 //│   end
 //│ };
 //│ define expensive⁴ as fun expensive⁵(x) {

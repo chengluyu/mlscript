@@ -43,7 +43,7 @@ fun foo(x) = x fromStr() toStr() fromStr()
 //│     "nope" =>
 //│       return false
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 18", x)
 //│   end
 //│ };
 //│ end
@@ -78,7 +78,7 @@ fun test(x) = x map(=> _ + 1) map(=> _ * 2)
 //│     None⁰ =>
 //│       return Option⁰.None⁰
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 58", x)
 //│   end
 //│ };
 //│ end
@@ -106,7 +106,7 @@ fun test(x) = x map(=> _ + 1) map(=> _ * 2) map(=> "Result: " + _)
 //│     None⁰ =>
 //│       return Option⁰.None⁰
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 58", x)
 //│   end
 //│ };
 //│ end
@@ -138,7 +138,7 @@ fun test(x) = if x map(=> _ + 1) is
 //│     None⁰ =>
 //│       return null
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 58", x)
 //│   end
 //│ };
 //│ end
@@ -169,7 +169,7 @@ x => if multiProducer(x) is
 //│     "2" =>
 //│       return Predef⁰.print⁰("Z")
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 149", x)
 //│   end
 //│ };
 //│ return lambda⁰
@@ -201,7 +201,7 @@ fun prefixDependency(x) =
 //│     PrefixBox¹ =>
 //│       return copy
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 187", tmp)
 //│   end
 //│ };
 //│ end
@@ -252,7 +252,7 @@ x => if partlyKnownProducer(x) is
 //│     "2" =>
 //│       return Predef⁰.print⁰("O")
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 221", x1)
 //│   end
 //│ };
 //│ return lambda¹
@@ -283,14 +283,14 @@ x => if multiProducer(x) is
 //│       set inlinedVal = 0;
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 149", x)
 //│   match inlinedVal
 //│     0 =>
 //│       return Predef⁰.print⁰("Hello", "hello", "hello", "hello", "hello", "hello", "hello", "hello", "hello", "hello")
 //│     1 =>
 //│       return Predef⁰.print⁰("?")
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 266", inlinedVal)
 //│   end
 //│ };
 //│ return lambda²
@@ -321,7 +321,7 @@ x => if partlyKnownProducer(x) is
 //│       set inlinedVal = 1;
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 221", x1)
 //│   match inlinedVal
 //│     1 =>
 //│       return Predef⁰.print⁰("O")
@@ -363,7 +363,7 @@ x => if partlyKnownProducer(x) is
 //│     "2" =>
 //│       return Predef⁰.print⁰("O")
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 221", x1)
 //│   end
 //│ };
 //│ return lambda⁴

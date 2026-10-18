@@ -20,7 +20,7 @@ length of 1 :: 2 :: Nil
 
 :re
 length of ()
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value () (at line 11)
 
 
 fun map(f, xs) = if xs is

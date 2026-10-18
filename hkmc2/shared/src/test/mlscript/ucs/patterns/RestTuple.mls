@@ -14,7 +14,7 @@ fun nonsense(xs) = if xs is
 //│     tmp = xs.length - 0;
 //│     return runtime.safeCall(xs.slice(0, tmp))
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 6", xs);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 
@@ -42,7 +42,7 @@ fun lead_and_last(xs) = if xs is
 //│   } else if (runtime.Tuple.isArrayLike(xs) && xs.length === 0) {
 //│     return 0
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 28", xs);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 
@@ -57,7 +57,7 @@ lead_and_last([])
 
 :re
 lead_and_last(["boom"])
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value ["boom"] (at line 28)
 
 :sjs
 fun nested_tuple_patterns(xs) = if xs is
@@ -66,25 +66,25 @@ fun nested_tuple_patterns(xs) = if xs is
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
 //│ let nested_tuple_patterns;
 //│ nested_tuple_patterns = function nested_tuple_patterns(xs) {
-//│   let lastElement1$, element0$, element1$, element0$1, tmp6, tmp7;
+//│   let lastElement1$4, element0$4, element1$, element0$5, tmp6, tmp7;
 //│   if (runtime.Tuple.isArrayLike(xs) && xs.length >= 2) {
 //│     let inlinedVal, tmp8;
-//│     element0$ = runtime.Tuple.get(xs, 0);
+//│     element0$4 = runtime.Tuple.get(xs, 0);
 //│     tmp8 = xs.length - 1;
 //│     inlinedVal = runtime.safeCall(xs.slice(1, tmp8));
-//│     lastElement1$ = runtime.Tuple.get(xs, -1);
+//│     lastElement1$4 = runtime.Tuple.get(xs, -1);
 //│     if (runtime.Tuple.isArrayLike(inlinedVal) && inlinedVal.length === 2) {
-//│       element0$1 = runtime.Tuple.get(inlinedVal, 0);
+//│       element0$5 = runtime.Tuple.get(inlinedVal, 0);
 //│       element1$ = runtime.Tuple.get(inlinedVal, 1);
-//│       tmp6 = element0$ + element0$1;
+//│       tmp6 = element0$4 + element0$5;
 //│       tmp7 = tmp6 + element1$;
-//│       return tmp7 + lastElement1$
+//│       return tmp7 + lastElement1$4
 //│     }
-//│     throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│     throw runtime.matchError("line 63", xs);
 //│   } else if (runtime.Tuple.isArrayLike(xs) && xs.length === 0) {
 //│     return 0
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 63", xs);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 

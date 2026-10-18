@@ -576,7 +576,7 @@ f(id(A)) + f(A)
 //│     A⁰ =>
 //│       return 1
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 553")
 //│   end
 //│ };
 //│ set tmp = Predef⁰.id⁰(A⁰);

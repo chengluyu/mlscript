@@ -46,7 +46,7 @@ fun mix(x) = if x is
 
 :re
 [mix(false), mix(None)]
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value false (at line 39)
 
 fun string_literals(x) =
   if x is

@@ -346,7 +346,7 @@ f(0)
 
 :re
 f(1)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value false (at line 311)
 
 f(2)
 //│ = "b"

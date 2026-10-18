@@ -537,6 +537,7 @@ object Elaborator:
       str: ModuleOrObjectSymbol,
       unreachable: TermSymbol,
       assertFail: TermSymbol,
+      matchError: TermSymbol,
       continue: ModuleOrObjectSymbol,
       toJsAsync: TermSymbol,
       tupleGet: TermSymbol,
@@ -588,6 +589,7 @@ object Elaborator:
         str = str,
         unreachable = term("unreachable"),
         assertFail = term("assertFail"),
+        matchError = term("matchError"),
         continue = modOrObj("Continue"),
         toJsAsync = term("toJsAsync"),
         tupleGet = moduleMember(tuple, "get"),
@@ -697,6 +699,7 @@ object Elaborator:
       BlockMemberSymbol(id.name, Nil, true)
     def unreachableSymbol: TermSymbol = runtimeSymbols.unreachable
     def assertFailSymbol: TermSymbol = runtimeSymbols.assertFail
+    def matchErrorSymbol: TermSymbol = runtimeSymbols.matchError
     def continueSymbol: ModuleOrObjectSymbol = runtimeSymbols.continue
     def toJsAsyncSymbol: TermSymbol = runtimeSymbols.toJsAsync
     def tupleGetSymbol: TermSymbol = runtimeSymbols.tupleGet
@@ -1464,25 +1467,32 @@ extends Importer:
       else
         Term.Sel(preTrm, tree.name)(sym, FlowSymbol.sel(tree.name.name), N, S(summon))
     
+    // * The bodies of the larger cases below are in `@noinline` local definitions: otherwise, their locals would all
+    // * be part of the frame of this function, which is on the stack once per level of nesting of the input,
+    // * so that moderately large input would overflow the stack (notably in the JS build, whose stack is small).
     tree.desugared match
     case Tree.Trm(term) => interpretRef(term, interp)
     case unt @ Unt() => unit.withLocOf(unt)
     case Bra(k, e) =>
-      k match
-      case Round =>
-      case Curly =>
-      case _ =>
-        raise(ErrorReport(msg"Unsupported ${k.name} in this position" -> tree.toLoc :: Nil))
-      // * In the old syntax, parentheses delimit underscore lambdas, so `e` is elaborated with `term`.
-      // * In the new syntax, only `=>` and the RHS of operators ending with `>` delimit them,
-      // * so parentheses are transparent, and `x |> (_ + 1)` means `x |> (y => y + 1)`.
-      if lang.newUnderscoreAndApplicationSyntax then subterm(e, interp)
-      else term(e, interp)
+      @scala.noinline def elabCase1(): Term =
+        k match
+        case Round =>
+        case Curly =>
+        case _ =>
+          raise(ErrorReport(msg"Unsupported ${k.name} in this position" -> tree.toLoc :: Nil))
+        // * In the old syntax, parentheses delimit underscore lambdas, so `e` is elaborated with `term`.
+        // * In the new syntax, only `=>` and the RHS of operators ending with `>` delimit them,
+        // * so parentheses are transparent, and `x |> (_ + 1)` means `x |> (y => y + 1)`.
+        if lang.newUnderscoreAndApplicationSyntax then subterm(e, interp)
+        else term(e, interp)
+      elabCase1()
     case b: Block =>
-      ctx.nestLocal("‹block›").givenIn:
-        block(b, hasResult = true, resultInterp = interp)._1 match
-        case Term.Blk(Nil, res) => res
-        case res => res
+      @scala.noinline def elabCase2(): Term =
+        ctx.nestLocal("‹block›").givenIn:
+          block(b, hasResult = true, resultInterp = interp)._1 match
+          case Term.Blk(Nil, res) => res
+          case res => res
+      elabCase2()
     case lit: Literal =>
       Term.Lit(lit)
     case d: Def =>
@@ -1490,36 +1500,44 @@ extends Importer:
     case LetLike(kw @ Keywrd(`let`), lhs, rhso, S(bod)) =>
       subterm(Block(LetLike(kw, lhs, rhso, N) :: bod :: Nil), interp)
     case LetLike(kw @ Keywrd(`let`), lhs, rhso, N) =>
-      raise(ErrorReport(
-        msg"Expected a body for let bindings in expression position" ->
-          tree.toLoc :: Nil))
-      block(LetLike(kw, lhs, rhso, N) :: Nil, hasResult = true)._1
+      @scala.noinline def elabCase3(): Term =
+        raise(ErrorReport(
+          msg"Expected a body for let bindings in expression position" ->
+            tree.toLoc :: Nil))
+        block(LetLike(kw, lhs, rhso, N) :: Nil, hasResult = true)._1
+      elabCase3()
     case LetLike(Keywrd(`set`), lhs, S(rhs), N) =>
       assignment(subterm(lhs), subterm(rhs))
     case LetLike(Keywrd(`set`), lhs, N, N) =>
-      raise(ErrorReport(
-        msg"Expected a right-hand side for this assignment" ->
-          tree.toLoc :: Nil))
-      error
-    case LetLike(Keywrd(`set`), lhs, S(rhs), S(bod)) =>
-      // * Backtracking assignment
-      if ctx.potentiallyInstrumented then
+      @scala.noinline def elabCase4(): Term =
         raise(ErrorReport(
-          msg"Backtracking assignment is not supported with effect handlers enabled" ->
+          msg"Expected a right-hand side for this assignment" ->
             tree.toLoc :: Nil))
         error
-      else
-        val lt = subterm(lhs)
-        val sym = TempSymbol(S(lt), erasedType = N, "old")
-        Blk(
-          LetDecl(sym, Nil)(tree.toLoc) :: defineVar(sym, lt)(tree.toLoc) :: Nil, Term.Try(Blk(
-            assignment(lt, subterm(rhs)) :: Nil,
-            subterm(bod, interp),
-        ), assignment(lt, sym.ref())))
+      elabCase4()
+    case LetLike(Keywrd(`set`), lhs, S(rhs), S(bod)) =>
+      @scala.noinline def elabCase5(): Term =
+        // * Backtracking assignment
+        if ctx.potentiallyInstrumented then
+          raise(ErrorReport(
+            msg"Backtracking assignment is not supported with effect handlers enabled" ->
+              tree.toLoc :: Nil))
+          error
+        else
+          val lt = subterm(lhs)
+          val sym = TempSymbol(S(lt), erasedType = N, "old")
+          Blk(
+            LetDecl(sym, Nil)(tree.toLoc) :: defineVar(sym, lt)(tree.toLoc) :: Nil, Term.Try(Blk(
+              assignment(lt, subterm(rhs)) :: Nil,
+              subterm(bod, interp),
+          ), assignment(lt, sym.ref())))
+      elabCase5()
     case LetLike(Keywrd(Keyword.`set`), _, N, S(_)) =>
-      raise:
-        ErrorReport(msg"Expected a right-hand side for this assignment" -> tree.toLoc :: Nil)
-      error
+      @scala.noinline def elabCase6(): Term =
+        raise:
+          ErrorReport(msg"Expected a right-hand side for this assignment" -> tree.toLoc :: Nil)
+        error
+      elabCase6()
     case TryFinally(tryBody, finallyBody) =>
       Term.Try(subterm(tryBody, interp), subterm(finallyBody))
     case (hd @ Hndl(id: Ident, c, Block(sts_), S(bod))) => ctx.nest(OuterCtx.LambdaOrHandlerBlock).givenIn:
@@ -1567,17 +1585,21 @@ extends Importer:
       (ctx + (id.name -> sym)).givenIn:
         Term.Handle(sym, cp, p, derivedClsSym, tds, subterm(bod, interp))
     case h: Hndl =>
-      raise(ErrorReport(
-        msg"Unsupported handle binding shape" ->
-          h.toLoc :: Nil))
-      error
-    case id @ Ident("this") =>
-      (if newResolution then ctx.getReceiver else ctx.getOuter.map(Ctx.RefElem(_))) match
-      case S(elem) => elem.ref(id)
-      case N =>
-        raise:
-          ErrorReport(msg"Cannot use 'this' outside of an object scope" -> tree.toLoc :: Nil)
+      @scala.noinline def elabCase7(): Term =
+        raise(ErrorReport(
+          msg"Unsupported handle binding shape" ->
+            h.toLoc :: Nil))
         error
+      elabCase7()
+    case id @ Ident("this") =>
+      @scala.noinline def elabCase8(): Term =
+        (if newResolution then ctx.getReceiver else ctx.getOuter.map(Ctx.RefElem(_))) match
+        case S(elem) => elem.ref(id)
+        case N =>
+          raise:
+            ErrorReport(msg"Cannot use 'this' outside of an object scope" -> tree.toLoc :: Nil)
+          error
+      elabCase8()
     case Ident("super") =>
       raise(ErrorReport(msg"'super' must be followed by a member selection" -> tree.toLoc :: Nil))
       error
@@ -1585,76 +1607,84 @@ extends Importer:
       raise(ErrorReport(msg"Name not found: $name" -> id.toLoc :: Nil))
       error
     case TyApp(lhs, targs) =>
-      // The whole type application owns a by-name invocation's binder group.
-      // Do not observe its underlying reference before its arguments are available.
-      val baseInterp = interp match
-        case Trm | Receiver | Specialization => Specialization
-        case _ => interp
-      val result = withTypeBinders(Term.TyApp(subterm(lhs, baseInterp), targs.map {
-        case Modified(kw @ Keywrd(Keyword.`in`), arg) => Term.WildcardTy(S(subterm(arg, Tpe)), N).mkLocWith(kw)
-        case Modified(kw @ Keywrd(Keyword.`out`), arg) => Term.WildcardTy(N, S(subterm(arg, Tpe))).mkLocWith(kw)
-        case Tup(Modified(in @ Keywrd(Keyword.`in`), arg1) :: Modified(out @ Keywrd(Keyword.`out`), arg2) :: Nil) =>
-          Term.WildcardTy(S(subterm(arg1, Tpe)), S(subterm(arg2, Tpe))).mkLocWith(in, out)
-        case arg => subterm(arg, Tpe)
-      })(N).withLocOf(tree))
-      // A term specialization must validate its arguments even when unused.
-      // Type and constructor interpretations have their own argument checks.
-      if newResolution && interp == Trm then listenTerm(result)(_ => ())
-      result
+      @scala.noinline def elabCase9(): Term =
+        // The whole type application owns a by-name invocation's binder group.
+        // Do not observe its underlying reference before its arguments are available.
+        val baseInterp = interp match
+          case Trm | Receiver | Specialization => Specialization
+          case _ => interp
+        val result = withTypeBinders(Term.TyApp(subterm(lhs, baseInterp), targs.map {
+          case Modified(kw @ Keywrd(Keyword.`in`), arg) => Term.WildcardTy(S(subterm(arg, Tpe)), N).mkLocWith(kw)
+          case Modified(kw @ Keywrd(Keyword.`out`), arg) => Term.WildcardTy(N, S(subterm(arg, Tpe))).mkLocWith(kw)
+          case Tup(Modified(in @ Keywrd(Keyword.`in`), arg1) :: Modified(out @ Keywrd(Keyword.`out`), arg2) :: Nil) =>
+            Term.WildcardTy(S(subterm(arg1, Tpe)), S(subterm(arg2, Tpe))).mkLocWith(in, out)
+          case arg => subterm(arg, Tpe)
+        })(N).withLocOf(tree))
+        // A term specialization must validate its arguments even when unused.
+        // Type and constructor interpretations have their own argument checks.
+        if newResolution && interp == Trm then listenTerm(result)(_ => ())
+        result
+      elabCase9()
     case InfixApp(TyTup(tvs), Keywrd(Keyword.`->`), body) =>
-      val boundVars = mutable.HashMap.empty[Str, VarSymbol]
-      def genSym(id: Tree.Ident) =
-        val sym = VarSymbol(id, erasedType = N)
-        sym.decl = S(TyParam(FldFlags.empty, N, sym)(id.toLoc)) // TODO vce
-        boundVars += id.name -> sym
-        sym
-      val syms = (tvs.collect:
-        case id: Tree.Ident => (genSym(id), N, N)
-        case InfixApp(id: Tree.Ident, Keywrd(Keyword.`extends`), ub) => (genSym(id), S(ub), N)
-        case InfixApp(id: Tree.Ident, Keywrd(Keyword.`restricts`), lb) => (genSym(id), N, S(lb))
-        case InfixApp(InfixApp(id: Tree.Ident, Keywrd(Keyword.`extends`), ub), Keywrd(Keyword.`restricts`), lb) =>
-          (genSym(id), S(ub), S(lb))
-      )
-      val outer = (tvs.collect:
-        case Outer(S(name: Tree.Ident)) => genSym(name)
-        case Outer(N) => genSym(Tree.Ident("outer"))
-      ) match
-        case ot :: Nil => S(ot)
-        case _ :: rest =>
-          raise(ErrorReport(msg"Only one outer variable can be bound." -> tree.toLoc :: Nil))
-          N
-        case Nil => N
+      @scala.noinline def elabCase10(): Term =
+        val boundVars = mutable.HashMap.empty[Str, VarSymbol]
+        def genSym(id: Tree.Ident) =
+          val sym = VarSymbol(id, erasedType = N)
+          sym.decl = S(TyParam(FldFlags.empty, N, sym)(id.toLoc)) // TODO vce
+          boundVars += id.name -> sym
+          sym
+        val syms = (tvs.collect:
+          case id: Tree.Ident => (genSym(id), N, N)
+          case InfixApp(id: Tree.Ident, Keywrd(Keyword.`extends`), ub) => (genSym(id), S(ub), N)
+          case InfixApp(id: Tree.Ident, Keywrd(Keyword.`restricts`), lb) => (genSym(id), N, S(lb))
+          case InfixApp(InfixApp(id: Tree.Ident, Keywrd(Keyword.`extends`), ub), Keywrd(Keyword.`restricts`), lb) =>
+            (genSym(id), S(ub), S(lb))
+        )
+        val outer = (tvs.collect:
+          case Outer(S(name: Tree.Ident)) => genSym(name)
+          case Outer(N) => genSym(Tree.Ident("outer"))
+        ) match
+          case ot :: Nil => S(ot)
+          case _ :: rest =>
+            raise(ErrorReport(msg"Only one outer variable can be bound." -> tree.toLoc :: Nil))
+            N
+          case Nil => N
       
-      if syms.length + outer.count(_ => true) =/= tvs.length then
-        raise(ErrorReport(msg"Illegal forall annotation." -> tree.toLoc :: Nil))
-        error
-      else
-        given Ctx = ctx ++ boundVars
-        val bds = syms.map:
-          case (sym, ub, lb) =>
-            QuantVar(sym, ub.map(ub => subterm(ub, Tpe)), lb.map(lb => subterm(lb, Tpe)))
-        Term.Forall(bds, outer, subterm(body, Tpe))
+        if syms.length + outer.count(_ => true) =/= tvs.length then
+          raise(ErrorReport(msg"Illegal forall annotation." -> tree.toLoc :: Nil))
+          error
+        else
+          given Ctx = ctx ++ boundVars
+          val bds = syms.map:
+            case (sym, ub, lb) =>
+              QuantVar(sym, ub.map(ub => subterm(ub, Tpe)), lb.map(lb => subterm(lb, Tpe)))
+          Term.Forall(bds, outer, subterm(body, Tpe))
+      elabCase10()
     case InfixApp(lhs, Keywrd(Keyword.`->`), Effectful(eff, rhs)) =>
       Term.FunTy(subterm(lhs, Tpe), subterm(rhs, Tpe), S(subterm(eff, Tpe)))
     case InfixApp(lhs, Keywrd(Keyword.`->`), rhs) =>
       Term.FunTy(subterm(lhs, Tpe), subterm(rhs, Tpe), N)
     case InfixApp(lhs, Keywrd(Keyword.`=>`), rhs) =>
-      lhs match
-      case Tup(_) =>
-        ctx.nest(OuterCtx.LambdaOrHandlerBlock).givenIn:
-          val (syms, nestCtx) = funParams(lhs)
-          withTypeBinders(Term.Lam(syms, term(rhs, Trm)(using nestCtx)))
-      case TyTup(tys) =>
-        val constraints = tys.flatMap(maybeConstraint)
-        val body = term(rhs, interp)
-        Term.Constrained(constraints, body)
-      case _ => lastWords(s"Unexpected lambda parameter shape: $lhs")
+      @scala.noinline def elabCase11(): Term =
+        lhs match
+        case Tup(_) =>
+          ctx.nest(OuterCtx.LambdaOrHandlerBlock).givenIn:
+            val (syms, nestCtx) = funParams(lhs)
+            withTypeBinders(Term.Lam(syms, term(rhs, Trm)(using nestCtx)))
+        case TyTup(tys) =>
+          val constraints = tys.flatMap(maybeConstraint)
+          val body = term(rhs, interp)
+          Term.Constrained(constraints, body)
+        case _ => lastWords(s"Unexpected lambda parameter shape: $lhs")
+      elabCase11()
     case Keywrd(Keyword.`dyn`) => Term.DynTy().withLocOf(tree)
     case InfixApp(lhs, Keywrd(Keyword.`as`), rhs) =>
-      val body = subterm(lhs, interp)
-      val sign = subterm(rhs, Tpe)
-      if newResolution then checkAscription(body, sign)
-      Term.Asc(body, sign)
+      @scala.noinline def elabCase12(): Term =
+        val body = subterm(lhs, interp)
+        val sign = subterm(rhs, Tpe)
+        if newResolution then checkAscription(body, sign)
+        Term.Asc(body, sign)
+      elabCase12()
     case InfixApp(lhs, Keywrd(Keyword.`:`), rhs) =>
       block(Block(tree :: Nil), hasResult = false, resultInterp = interp)._1
     case PrefixApp(kw @ Keywrd(Keyword.`not`), rhs) =>
@@ -1663,21 +1693,23 @@ extends Importer:
     case tree @ InfixApp(lhs, Keywrd(Keyword.`is` | Keyword.`and` | Keyword.`or`), rhs) =>
       ifLike(Keyword.`if`, IfLikeForm.ReturningIf, shorthandSplit(tree), tree.toLoc)
     case InfixApp(Sel(pre, idn: Ident), Keywrd(Keyword.`#`), idp: Ident) =>
-      val c = subterm(idn, Clss)
-      if newResolution then
-        elaborateProjection(subterm(pre), c, idp)
-      else
-        val f = c.symbol.flatMap(_.asCls) match
-          case S(cls: ClassSymbol) =>
-            cls.tree.allSymbols.get(idp.name) match
-            case S(fld: MemberSymbol) => S(fld)
+      @scala.noinline def elabCase13(): Term =
+        val c = subterm(idn, Clss)
+        if newResolution then
+          elaborateProjection(subterm(pre), c, idp)
+        else
+          val f = c.symbol.flatMap(_.asCls) match
+            case S(cls: ClassSymbol) =>
+              cls.tree.allSymbols.get(idp.name) match
+              case S(fld: MemberSymbol) => S(fld)
+              case _ =>
+                raise(ErrorReport(msg"Class '${cls.nme}' does not contain member '${idp.name}'." -> idp.toLoc :: Nil))
+                N
             case _ =>
-              raise(ErrorReport(msg"Class '${cls.nme}' does not contain member '${idp.name}'." -> idp.toLoc :: Nil))
+              raise(ErrorReport(msg"Identifier `${idn.name}` does not name a known class symbol." -> idn.toLoc :: Nil))
               N
-          case _ =>
-            raise(ErrorReport(msg"Identifier `${idn.name}` does not name a known class symbol." -> idn.toLoc :: Nil))
-            N
-        Term.SelProj(subterm(pre), c, idp)(f, FlowSymbol.selProj(idp.name), N, S(summon))
+          Term.SelProj(subterm(pre), c, idp)(f, FlowSymbol.selProj(idp.name), N, S(summon))
+      elabCase13()
     case InfixApp(lhs, op @ Keywrd(Keyword.`|`), rhs) =>
       Term.CompType(subterm(lhs, Tpe), subterm(rhs, Tpe), true)//.withLocOf(tree)
     case InfixApp(lhs, op @ Keywrd(Keyword.`&`), rhs) =>
@@ -1685,9 +1717,11 @@ extends Importer:
     case tree @ InfixApp(lhs, Keywrd(Keyword.backslash), rhs) =>
       subterm(backslashApp(lhs, rhs).withLocOf(tree), interp)
     case InfixApp(lhs, kw, rhs) =>
-      raise:
-        ErrorReport(msg"Unexpected infix use of keyword '${kw.name}' here" -> tree.toLoc :: Nil)
-      error
+      @scala.noinline def elabCase14(): Term =
+        raise:
+          ErrorReport(msg"Unexpected infix use of keyword '${kw.name}' here" -> tree.toLoc :: Nil)
+        error
+      elabCase14()
     case OpApp(lhs, Ident(":="),rhs :: Nil) =>
       Term.SetRef(subterm(lhs), subterm(rhs))
     case App(Ident("!"), Tup(rhs :: Nil)) =>
@@ -1697,148 +1731,168 @@ extends Importer:
     case PrefixApp(Keywrd(Keyword.`|` | Keyword.`&`), rhs) =>
       subterm(rhs, interp)
     case tree @ OpSplit(lhs, rhss) =>
-      val tree = rhss.foldLeft(lhs):
-        case (acc, rhs) =>
-          rhs.splitOn(acc)
-      subterm(tree, interp)
+      @scala.noinline def elabCase15(): Term =
+        val tree = rhss.foldLeft(lhs):
+          case (acc, rhs) =>
+            rhs.splitOn(acc)
+        subterm(tree, interp)
+      elabCase15()
     case tree @ App(sel @ Sel(labelId @ Ident(labelName), nme @ Ident("break")), Tup(args)) =>
-      val value = args match
-        case Nil => N
-        case arg :: Nil => S(subterm(arg))
-        case _ =>
-          raise(ErrorReport(msg"'break' expects at most one argument." -> tree.toLoc :: Nil))
-          N
-      ctx.lookupLabel(labelName) match
-      case LabelLookup.Found(binding) =>
-        Term.Break(binding.labelSymbol, binding.resultSymbol, value)
-      case LabelLookup.AcrossBoundary(binding) =>
-        if !ctx.potentiallyInstrumented then
+      @scala.noinline def elabCase16(): Term =
+        val value = args match
+          case Nil => N
+          case arg :: Nil => S(subterm(arg))
+          case _ =>
+            raise(ErrorReport(msg"'break' expects at most one argument." -> tree.toLoc :: Nil))
+            N
+        ctx.lookupLabel(labelName) match
+        case LabelLookup.Found(binding) =>
+          Term.Break(binding.labelSymbol, binding.resultSymbol, value)
+        case LabelLookup.AcrossBoundary(binding) =>
+          if !ctx.potentiallyInstrumented then
+            mkNonLabelSelectionApp(tree, sel, args)
+          else
+            markEffectMethodUsed(binding.nonLocalBreakMethodMarker, nme)
+            mkNonLocalEffectInvocation(
+              binding.nonLocalHandlerSymbol,
+              "break",
+              nme,
+              args,
+              value.toList,
+            )
+        case LabelLookup.NotFound =>
           mkNonLabelSelectionApp(tree, sel, args)
-        else
-          markEffectMethodUsed(binding.nonLocalBreakMethodMarker, nme)
-          mkNonLocalEffectInvocation(
-            binding.nonLocalHandlerSymbol,
-            "break",
-            nme,
-            args,
-            value.toList,
-          )
-      case LabelLookup.NotFound =>
-        mkNonLabelSelectionApp(tree, sel, args)
+      elabCase16()
     case tree @ App(sel @ Sel(labelId @ Ident(labelName), nme @ Ident("continue")), Tup(args)) =>
-      def checkNoArgs: Unit = if args.nonEmpty then raise:
-        ErrorReport(msg"'continue' does not take arguments." -> tree.toLoc :: Nil)
-      ctx.lookupLabel(labelName) match
-      case LabelLookup.Found(binding) =>
-        checkNoArgs
-        Term.Continue(binding.labelSymbol)
-      case LabelLookup.AcrossBoundary(binding) =>
-        checkNoArgs
-        if !ctx.potentiallyInstrumented then
-          raise:
-            ErrorReport(msg"Non-local 'continue' is only supported with effect handlers enabled."
-              -> labelId.toLoc :: Nil)
-          error
-        else
-          mkNonLocalContinueInvocation(binding, nme)
-      case LabelLookup.NotFound =>
-        mkNonLabelSelectionApp(tree, sel, args)
+      @scala.noinline def elabCase17(): Term =
+        def checkNoArgs: Unit = if args.nonEmpty then raise:
+          ErrorReport(msg"'continue' does not take arguments." -> tree.toLoc :: Nil)
+        ctx.lookupLabel(labelName) match
+        case LabelLookup.Found(binding) =>
+          checkNoArgs
+          Term.Continue(binding.labelSymbol)
+        case LabelLookup.AcrossBoundary(binding) =>
+          checkNoArgs
+          if !ctx.potentiallyInstrumented then
+            raise:
+              ErrorReport(msg"Non-local 'continue' is only supported with effect handlers enabled."
+                -> labelId.toLoc :: Nil)
+            error
+          else
+            mkNonLocalContinueInvocation(binding, nme)
+        case LabelLookup.NotFound =>
+          mkNonLabelSelectionApp(tree, sel, args)
+      elabCase17()
     case tree @ App(lhs, rhs) =>
-      val sym = FlowSymbol.app()
-      val lt = subterm(lhs)
-      val rt = subterm(rhs)
-      app(lt, rt)(tree, N, sym)
+      @scala.noinline def elabCase18(): Term =
+        val sym = FlowSymbol.app()
+        val lt = subterm(lhs)
+        val rt = subterm(rhs)
+        app(lt, rt)(tree, N, sym)
+      elabCase18()
     case tree @ OpApp(lhs, op, rhss) =>
-      val sym = FlowSymbol.app()
-      val (lhsDelimitsUnders, rhsDelimitsUnders) = underscoreDelimitingSides(op)
-      val lt = if lhsDelimitsUnders then delimitedTerm(lhs, Trm) else subterm(lhs)
-      val ot = subterm(op)
-      val rts = rhss.map: r =>
-        PlainFld(if rhsDelimitsUnders then delimitedTerm(r, Trm) else subterm(r))
-      app(ot, withTypeBinders(Term.Tup(PlainFld(lt) :: rts)(DummyTup)))(
-        DummyApp, N, sym)
+      @scala.noinline def elabCase19(): Term =
+        val sym = FlowSymbol.app()
+        val (lhsDelimitsUnders, rhsDelimitsUnders) = underscoreDelimitingSides(op)
+        val lt = if lhsDelimitsUnders then delimitedTerm(lhs, Trm) else subterm(lhs)
+        val ot = subterm(op)
+        val rts = rhss.map: r =>
+          PlainFld(if rhsDelimitsUnders then delimitedTerm(r, Trm) else subterm(r))
+        app(ot, withTypeBinders(Term.Tup(PlainFld(lt) :: rts)(DummyTup)))(
+          DummyApp, N, sym)
+      elabCase19()
     case SynthSel(pre, nme) =>
-      val preTrm = subterm(pre)
-      val sym = resolveField(nme, preTrm.symbol, nme)
-      Term.SynthSel(preTrm, nme)(sym, FlowSymbol.synthSel(nme.name), N, S(summon)).withLocOf(tree)
+      @scala.noinline def elabCase20(): Term =
+        val preTrm = subterm(pre)
+        val sym = resolveField(nme, preTrm.symbol, nme)
+        Term.SynthSel(preTrm, nme)(sym, FlowSymbol.synthSel(nme.name), N, S(summon)).withLocOf(tree)
+      elabCase20()
     case Sel(Empty(), nme) =>
       Term.LeadingDotSel(nme)(S(summon)).withLocOf(tree)
     case sel @ Sel(labelId @ Ident(labelName), nme @ Ident("break")) =>
-      ctx.lookupLabel(labelName) match
-      case LabelLookup.Found(binding) =>
-        Term.Break(binding.labelSymbol, binding.resultSymbol, N)
-      case LabelLookup.AcrossBoundary(binding) =>
-        if !ctx.potentiallyInstrumented then
-          raise:
-            ErrorReport(msg"Non-local 'break' is only supported with effect handlers enabled."
-              -> labelId.toLoc :: Nil)
-          error
-        else
-          markEffectMethodUsed(binding.nonLocalBreakMethodMarker, nme)
-          mkNonLocalEffectInvocation(binding.nonLocalHandlerSymbol, "break", nme, Nil, Nil)
-      case LabelLookup.NotFound =>
-        elaborateSelection(sel)
+      @scala.noinline def elabCase21(): Term =
+        ctx.lookupLabel(labelName) match
+        case LabelLookup.Found(binding) =>
+          Term.Break(binding.labelSymbol, binding.resultSymbol, N)
+        case LabelLookup.AcrossBoundary(binding) =>
+          if !ctx.potentiallyInstrumented then
+            raise:
+              ErrorReport(msg"Non-local 'break' is only supported with effect handlers enabled."
+                -> labelId.toLoc :: Nil)
+            error
+          else
+            markEffectMethodUsed(binding.nonLocalBreakMethodMarker, nme)
+            mkNonLocalEffectInvocation(binding.nonLocalHandlerSymbol, "break", nme, Nil, Nil)
+        case LabelLookup.NotFound =>
+          elaborateSelection(sel)
+      elabCase21()
     case sel @ Sel(labelId @ Ident(labelName), nme @ Ident("continue")) =>
-      ctx.lookupLabel(labelName) match
-      case LabelLookup.Found(binding) =>
-        Term.Continue(binding.labelSymbol)
-      case LabelLookup.AcrossBoundary(binding) =>
-        if !ctx.potentiallyInstrumented then
-          raise:
-            ErrorReport(msg"Non-local 'continue' is only supported with effect handlers enabled."
-              -> labelId.toLoc :: Nil)
-          error
-        else
-          mkNonLocalContinueInvocation(binding, nme)
-      case LabelLookup.NotFound =>
-        elaborateSelection(sel)
+      @scala.noinline def elabCase22(): Term =
+        ctx.lookupLabel(labelName) match
+        case LabelLookup.Found(binding) =>
+          Term.Continue(binding.labelSymbol)
+        case LabelLookup.AcrossBoundary(binding) =>
+          if !ctx.potentiallyInstrumented then
+            raise:
+              ErrorReport(msg"Non-local 'continue' is only supported with effect handlers enabled."
+                -> labelId.toLoc :: Nil)
+            error
+          else
+            mkNonLocalContinueInvocation(binding, nme)
+        case LabelLookup.NotFound =>
+          elaborateSelection(sel)
+      elabCase22()
     case sel @ Sel(id @ Ident("super"), nme) =>
-      (ctx.getOuter, ctx.getReceiver) match
-        case (S(owner: (ClassSymbol | ModuleOrObjectSymbol)), S(receiver)) =>
-          // Like other written selections, a by-name member selected through
-          // `super` is instantiated at this site, within its type binders.
-          val res = withTypeBinders(new Term.Super(receiver.ref(id), owner, nme)(FlowSymbol.sel(nme.name)).withLocOf(sel))
-          if newResolution then rctx.recordAccessSite(res, ctx.scope)
-          resolveSuper(res)
-          interpretRef(res, interp)
-        case _ =>
-          raise(ErrorReport(msg"Cannot use 'super' outside of an object scope" -> sel.toLoc :: Nil))
-          error
+      @scala.noinline def elabCase23(): Term =
+        (ctx.getOuter, ctx.getReceiver) match
+          case (S(owner: (ClassSymbol | ModuleOrObjectSymbol)), S(receiver)) =>
+            // Like other written selections, a by-name member selected through
+            // `super` is instantiated at this site, within its type binders.
+            val res = withTypeBinders(new Term.Super(receiver.ref(id), owner, nme)(FlowSymbol.sel(nme.name)).withLocOf(sel))
+            if newResolution then rctx.recordAccessSite(res, ctx.scope)
+            resolveSuper(res)
+            interpretRef(res, interp)
+          case _ =>
+            raise(ErrorReport(msg"Cannot use 'super' outside of an object scope" -> sel.toLoc :: Nil))
+            error
+      elabCase23()
     case sel @ Sel(pre, nme) =>
       elaborateSelection(sel)
     case MemberProj(ct, nme) =>
-      val c = subterm(ct, Clss)
-      val f = if newResolution then N else c.symbol.flatMap(_.asCls) match
-        case S(cls: ClassSymbol) =>
-          cls.tree.allSymbols.get(nme.name) match
-          case S(fld: MemberSymbol) => S(fld)
+      @scala.noinline def elabCase24(): Term =
+        val c = subterm(ct, Clss)
+        val f = if newResolution then N else c.symbol.flatMap(_.asCls) match
+          case S(cls: ClassSymbol) =>
+            cls.tree.allSymbols.get(nme.name) match
+            case S(fld: MemberSymbol) => S(fld)
+            case _ =>
+              raise(ErrorReport(msg"Class '${cls.nme}' does not contain member '${nme.name}'." -> nme.toLoc :: Nil))
+              N
           case _ =>
-            raise(ErrorReport(msg"Class '${cls.nme}' does not contain member '${nme.name}'." -> nme.toLoc :: Nil))
+            raise:
+              ErrorReport:
+                msg"${ct.describe.capitalize} is not a known class." -> ct.toLoc ::
+                msg"Note: any expression of the form `‹expression›::‹identifier›` is a member projection;" -> N ::
+                msg"  add a space before ‹identifier› to make it an operator application." -> N ::
+                Nil
             N
-        case _ =>
-          raise:
-            ErrorReport:
-              msg"${ct.describe.capitalize} is not a known class." -> ct.toLoc ::
-              msg"Note: any expression of the form `‹expression›::‹identifier›` is a member projection;" -> N ::
-              msg"  add a space before ‹identifier› to make it an operator application." -> N ::
-              Nil
-          N
-      val self = VarSymbol(Ident("self"), erasedType = N)
-      val args = VarSymbol(Ident("args"), erasedType = N)
-      val ps = ParamList(ParamListFlags.empty,
-        Param.simple(self) :: Nil,
-        S:
-          Param.simple(args)
-      )(N)
-      val rs = FlowSymbol.app()
-      withTypeBinders(Term.Lam(ps,
-        app(
-          if newResolution then elaborateProjection(self.ref(), c, nme)
-          else Term.SelProj(self.ref(), c, nme)(f, FlowSymbol.selProj(nme.name), N, S(summon)),
-          args.ref())(
-          App(nme, Tup(Nil)) // FIXME
-          , N, rs)
-      ))
+        val self = VarSymbol(Ident("self"), erasedType = N)
+        val args = VarSymbol(Ident("args"), erasedType = N)
+        val ps = ParamList(ParamListFlags.empty,
+          Param.simple(self) :: Nil,
+          S:
+            Param.simple(args)
+        )(N)
+        val rs = FlowSymbol.app()
+        withTypeBinders(Term.Lam(ps,
+          app(
+            if newResolution then elaborateProjection(self.ref(), c, nme)
+            else Term.SelProj(self.ref(), c, nme)(f, FlowSymbol.selProj(nme.name), N, S(summon)),
+            args.ref())(
+            App(nme, Tup(Nil)) // FIXME
+            , N, rs)
+        ))
+      elabCase24()
     case tree @ Tup(TermDef(Ins, f, N) :: fs) =>
       withTypeBinders(Term.CtxTup((f :: fs).map(fld(_, interp.elements)))(tree))
     case Modified(kw @ Keywrd(Keyword.`mut`), tree @ Tup(fields)) =>
@@ -1847,11 +1901,13 @@ extends Importer:
       withTypeBinders(Term.Tup(fields.map(fld(_, interp.elements)))(tree))
       
     case DynamicNew(Apps(c, args)) =>
-      val (mut, c2) = c match
-        case Modified(Keywrd(Keyword.`mut`), c) => (true, c)
-        case c => (false, c)
-      val base = new Term.DynNew(subterm(c2), args.map(subterm(_))).withLocOf(tree)
-      if mut then Term.Mut(base) else base
+      @scala.noinline def elabCase25(): Term =
+        val (mut, c2) = c match
+          case Modified(Keywrd(Keyword.`mut`), c) => (true, c)
+          case c => (false, c)
+        val base = new Term.DynNew(subterm(c2), args.map(subterm(_))).withLocOf(tree)
+        if mut then Term.Mut(base) else base
+      elabCase25()
     // case New(c, rfto) =>
     //   assert(rfto.isEmpty)
     //   Term.New(cls(subterm(c), inAppPrefix = inAppPrefix), params.map(subterm(_)), bodo).withLocOf(tree)
@@ -1884,78 +1940,90 @@ extends Importer:
     case tree: IfLike => split(tree)
     
     case Assert(kw, rhs, thno, els) =>
-      val (fl, ln) = kw.toLoc match
-        case S(loc) =>
-          val org = loc.origin
-          (org.fileName.relativeTo(config.baseDir).getOrElse(org.fileName).toString,
-            (org.startLineNum + org.fph.getLineColAt(loc.spanStart)._1).toString)
-        case N => ("‹unknown›", "‹unknown›")
-      val elsPart = els.fold(PrefixApp(Keywrd(Keyword.`else`), Tree.Trm(
-        State.runtimeSymbol.ref().synthSel(State.assertFailSymbol)
-          .app(Term.Lit(StrLit(fl)), Term.Lit(StrLit(ln)))
-      )))(PrefixApp.apply.tupled)
-      subterm:
-        IfLike(new Keywrd(Keyword.`if`).withLocOf(kw), Block(
-          InfixApp(rhs, new Keywrd(Keyword.`then`), thno.getOrElse(Unt())) :: elsPart :: Nil))
+      @scala.noinline def elabCase26(): Term =
+        val (fl, ln) = kw.toLoc match
+          case S(loc) =>
+            val org = loc.origin
+            (org.fileName.relativeTo(config.baseDir).getOrElse(org.fileName).toString,
+              (org.startLineNum + org.fph.getLineColAt(loc.spanStart)._1).toString)
+          case N => ("‹unknown›", "‹unknown›")
+        val elsPart = els.fold(PrefixApp(Keywrd(Keyword.`else`), Tree.Trm(
+          State.runtimeSymbol.ref().synthSel(State.assertFailSymbol)
+            .app(Term.Lit(StrLit(fl)), Term.Lit(StrLit(ln)))
+        )))(PrefixApp.apply.tupled)
+        subterm:
+          IfLike(new Keywrd(Keyword.`if`).withLocOf(kw), Block(
+            InfixApp(rhs, new Keywrd(Keyword.`then`), thno.getOrElse(Unt())) :: elsPart :: Nil))
+      elabCase26()
       
     case Quoted(body) => Term.Quoted(subterm(body))
     case Unquoted(body) => Term.Unquoted(subterm(body))
     case tree @ Case(kw, _) =>
-      val scrut = VarSymbol(Ident("caseScrut"), erasedType = N)
-      val body = caseSplit(scrut, tree)
-      val params = Param.simple(scrut) :: Nil
-      withTypeBinders(Term.Lam(PlainParamList(params)(N), body)).mkLocWith(kw)
+      @scala.noinline def elabCase27(): Term =
+        val scrut = VarSymbol(Ident("caseScrut"), erasedType = N)
+        val body = caseSplit(scrut, tree)
+        val params = Param.simple(scrut) :: Nil
+        withTypeBinders(Term.Lam(PlainParamList(params)(N), body)).mkLocWith(kw)
+      elabCase27()
     case PrefixApp(kw @ Keywrd(Keyword.`return`), body) =>
-      ctx.getRetHandler match
-      case ReturnHandler.Required(sym) =>
-        log(s"Non-local return: $sym")
-        if !ctx.potentiallyInstrumented then
+      @scala.noinline def elabCase28(): Term =
+        ctx.getRetHandler match
+        case ReturnHandler.Required(sym) =>
+          log(s"Non-local return: $sym")
+          if !ctx.potentiallyInstrumented then
+            raise:
+              ErrorReport(msg"Non-local return statements are only supported with effect handlers enabled." -> tree.toLoc :: Nil)
+            error
+          else
+            val callSiteId = new Ident("return").withLocOf(kw)
+            mkNonLocalEffectInvocation(sym, "ret", callSiteId, body :: Nil, subterm(body) :: Nil)
+        case ReturnHandler.NotInFunction =>
           raise:
-            ErrorReport(msg"Non-local return statements are only supported with effect handlers enabled." -> tree.toLoc :: Nil)
+            ErrorReport(msg"Return statements are not allowed outside of functions." -> tree.toLoc :: Nil)
           error
-        else
-          val callSiteId = new Ident("return").withLocOf(kw)
-          mkNonLocalEffectInvocation(sym, "ret", callSiteId, body :: Nil, subterm(body) :: Nil)
-      case ReturnHandler.NotInFunction =>
-        raise:
-          ErrorReport(msg"Return statements are not allowed outside of functions." -> tree.toLoc :: Nil)
-        error
-      case ReturnHandler.Direct =>
-        Term.Ret(subterm(body))
-      case ReturnHandler.Forbidden =>
-        raise:
-          ErrorReport(msg"Return statements are not allowed in this context." -> tree.toLoc :: Nil)
-        error
+        case ReturnHandler.Direct =>
+          Term.Ret(subterm(body))
+        case ReturnHandler.Forbidden =>
+          raise:
+            ErrorReport(msg"Return statements are not allowed in this context." -> tree.toLoc :: Nil)
+          error
+      elabCase28()
     case PrefixApp(kw @ Keywrd(Keyword.`throw`), body) =>
       Term.Throw(subterm(body)).mkLocWith(kw)
     case PrefixApp(kw @ Keywrd(Keyword.`yield` | Keyword.`yield*`), body) =>
-      if ctx.inGenerator then
-        val synthIdent = new Tree.Ident(kw.kw.name).withLocOf(kw)
-        app(ident(synthIdent, Trm).get, withTypeBinders(Term.Tup(PlainFld(subterm(body)) :: Nil)(DummyTup)))(DummyApp, N, FlowSymbol("yield"))
-      else
-        raise:
-          ErrorReport(msg"Yield expressions are not allowed in this context." -> tree.toLoc :: Nil)
-        subterm(body)
+      @scala.noinline def elabCase29(): Term =
+        if ctx.inGenerator then
+          val synthIdent = new Tree.Ident(kw.kw.name).withLocOf(kw)
+          app(ident(synthIdent, Trm).get, withTypeBinders(Term.Tup(PlainFld(subterm(body)) :: Nil)(DummyTup)))(DummyApp, N, FlowSymbol("yield"))
+        else
+          raise:
+            ErrorReport(msg"Yield expressions are not allowed in this context." -> tree.toLoc :: Nil)
+          subterm(body)
+      elabCase29()
     case PrefixApp(kw @ Keywrd(Keyword.`do`), InfixApp(labelId: Ident, Keywrd(Keyword.`:`), body)) =>
-      val labelSym = new LabelSymbol(N, labelId.name)
-      val resultSym = new TempSymbol(N, erasedType = N, s"${labelId.name}$$result")
-      val nonLocalHandlerSym = TempSymbol(N, erasedType = N, s"nonLocalHandler$$${labelId.name}")
-      val nonLocalBreakMethodMarker = TempSymbol(N, erasedType = N, s"nonLocalBreakMethod$$${labelId.name}")
-      val nonLocalContinueMethodMarker = TempSymbol(N, erasedType = N, s"nonLocalContinueMethod$$${labelId.name}")
-      val bodyTerm = ctx.withLabel(
-        labelSym, resultSym, nonLocalHandlerSym, nonLocalBreakMethodMarker, nonLocalContinueMethodMarker).givenIn:
-        subterm(body)
-      val wrappedBodyTerm = wrapNonLocalLabelHandlers(
-        bodyTerm, nonLocalHandlerSym, nonLocalBreakMethodMarker, nonLocalContinueMethodMarker)
-      Term.Label(labelSym, resultSym, wrappedBodyTerm, nonLocalContinueMethodMarker.directRefs.nonEmpty).mkLocWith(kw, labelId)
+      @scala.noinline def elabCase30(): Term =
+        val labelSym = new LabelSymbol(N, labelId.name)
+        val resultSym = new TempSymbol(N, erasedType = N, s"${labelId.name}$$result")
+        val nonLocalHandlerSym = TempSymbol(N, erasedType = N, s"nonLocalHandler$$${labelId.name}")
+        val nonLocalBreakMethodMarker = TempSymbol(N, erasedType = N, s"nonLocalBreakMethod$$${labelId.name}")
+        val nonLocalContinueMethodMarker = TempSymbol(N, erasedType = N, s"nonLocalContinueMethod$$${labelId.name}")
+        val bodyTerm = ctx.withLabel(
+          labelSym, resultSym, nonLocalHandlerSym, nonLocalBreakMethodMarker, nonLocalContinueMethodMarker).givenIn:
+          subterm(body)
+        val wrappedBodyTerm = wrapNonLocalLabelHandlers(
+          bodyTerm, nonLocalHandlerSym, nonLocalBreakMethodMarker, nonLocalContinueMethodMarker)
+        Term.Label(labelSym, resultSym, wrappedBodyTerm, nonLocalContinueMethodMarker.directRefs.nonEmpty).mkLocWith(kw, labelId)
+      elabCase30()
     case PrefixApp(kw @ Keywrd(Keyword.`do`), body) =>
       Blk(subterm(body) :: Nil, unit).mkLocWith(kw)
     case PrefixApp(kw @ Keywrd(Keyword.`drop`), body) =>
       Term.Drop(subterm(body)).mkLocWith(kw)
     case Region(id: Ident, body) =>
-      val sym = VarSymbol(id, erasedType = N)
-      given Ctx = ctx + (id.name -> sym)
-      Term.Region(sym, subterm(body))
+      @scala.noinline def elabCase31(): Term =
+        val sym = VarSymbol(id, erasedType = N)
+        given Ctx = ctx + (id.name -> sym)
+        Term.Region(sym, subterm(body))
+      elabCase31()
     case RegRef(reg, value) => Term.RegRef(subterm(reg), subterm(value))
     case Outer(S(_)) =>
       raise(ErrorReport(msg"Illegal outer binding." -> tree.toLoc :: Nil))
@@ -1977,13 +2045,15 @@ extends Importer:
       raise(ErrorReport(msg"Illegal type declaration in term position." -> tree.toLoc :: Nil))
       error
     case Modified(Keywrd(Keyword.`mut`), body: Block) =>
-      blockOrRcd(body, hasResult = true, resultInterp = interp) match
-      case (Blk(Nil, Term.UnitVal()), ctx) =>
-        withTypeBinders(Rcd(mut = true, Nil)).withLocOf(body)
-      case (blk: Blk, ctx) =>
-        raise(ErrorReport(msg"Expected a record after 'mut' keyword; found a block" -> blk.toLoc :: Nil))
-        blk
-      case (rcd: Rcd, ctx) => withTypeBinders(rcd.copy(mut = true)).withLocOf(rcd)
+      @scala.noinline def elabCase32(): Term =
+        blockOrRcd(body, hasResult = true, resultInterp = interp) match
+        case (Blk(Nil, Term.UnitVal()), ctx) =>
+          withTypeBinders(Rcd(mut = true, Nil)).withLocOf(body)
+        case (blk: Blk, ctx) =>
+          raise(ErrorReport(msg"Expected a record after 'mut' keyword; found a block" -> blk.toLoc :: Nil))
+          blk
+        case (rcd: Rcd, ctx) => withTypeBinders(rcd.copy(mut = true)).withLocOf(rcd)
+      elabCase32()
     case Modified(kw, body) =>
       raise(ErrorReport(msg"Illegal position for '${kw.name}' modifier." -> kw.toLoc :: Nil))
       subterm(body)
@@ -1993,67 +2063,73 @@ extends Importer:
       raise(ErrorReport(msg"Illegal position for prefix keyword '${kw.name}'." -> kw.toLoc :: Nil))
       subterm(body)
     case Jux(lhs, rhs) =>
-      def go(acc: Term, trees: Ls[Tree]): Term =
-        trees match
-        case Nil => acc
+      @scala.noinline def elabCase33(): Term =
+        def go(acc: Term, trees: Ls[Tree]): Term =
+          trees match
+          case Nil => acc
         
-        // * FIXME this `f.name.head.isLetter` test is a big hack...
-        // * TODO would be better to keep the fixity of applications part of the Tree repr.
-        case (ap @ App(f: Ident, tup @ Tup(lhs :: args))) :: trees if !f.name.head.isLetter =>
-          val res = go(acc, lhs :: Nil)
-          val sym = FlowSymbol.app()
-          val fl = Fld(FldFlags.empty, res, N)
-          val ap_ = app(subterm(f), withTypeBinders(Term.Tup(
-            fl :: args.map(fld(_, Trm)))(tup)))(ap, N, sym)
-          go(ap_, trees)
-        case (ap @ App(f, tup @ Tup(args))) :: trees =>
-          val sym = FlowSymbol.app()
-          go(app(subterm(f),
-              withTypeBinders(Term.Tup(Fld(FldFlags.empty, acc, N) :: args.map(fld(_, Trm)))(tup))
-            )(ap, N, sym), trees)
-        case Block(sts) :: trees =>
-          go(acc, sts ::: trees)
-        case tree :: trees =>
-          raise(ErrorReport(msg"Illegal juxtaposition right-hand side (${tree.describe})." -> tree.toLoc :: Nil))
-          go(acc, trees)
+          // * FIXME this `f.name.head.isLetter` test is a big hack...
+          // * TODO would be better to keep the fixity of applications part of the Tree repr.
+          case (ap @ App(f: Ident, tup @ Tup(lhs :: args))) :: trees if !f.name.head.isLetter =>
+            val res = go(acc, lhs :: Nil)
+            val sym = FlowSymbol.app()
+            val fl = Fld(FldFlags.empty, res, N)
+            val ap_ = app(subterm(f), withTypeBinders(Term.Tup(
+              fl :: args.map(fld(_, Trm)))(tup)))(ap, N, sym)
+            go(ap_, trees)
+          case (ap @ App(f, tup @ Tup(args))) :: trees =>
+            val sym = FlowSymbol.app()
+            go(app(subterm(f),
+                withTypeBinders(Term.Tup(Fld(FldFlags.empty, acc, N) :: args.map(fld(_, Trm)))(tup))
+              )(ap, N, sym), trees)
+          case Block(sts) :: trees =>
+            go(acc, sts ::: trees)
+          case tree :: trees =>
+            raise(ErrorReport(msg"Illegal juxtaposition right-hand side (${tree.describe})." -> tree.toLoc :: Nil))
+            go(acc, trees)
       
-      go(subterm(lhs), rhs :: Nil)
+        go(subterm(lhs), rhs :: Nil)
+      elabCase33()
     case Open(op) =>
       raise(ErrorReport(msg"Illegal position for 'open' statement." -> tree.toLoc :: Nil))
       error
     case OpenIn(op, body) =>
       subterm(Block(Open(op) :: body :: Nil), interp)
     case DynAccess(obj, rhs, dynamic) =>
-      rhs match
-      case Bra(bk @ (Round | Square), fld) => Term.DynSel(subterm(obj), subterm(fld), bk is Square, !dynamic)
-      case fld: Literal => Term.DynSel(subterm(obj), subterm(fld), false, false)
-      case id: Ident =>
-        Term.DynSel(subterm(obj), Term.Lit(StrLit(id.name)).withLocOf(id), false, false)
-      case _ =>
-        raise(ErrorReport(msg"Illegal dynamic field access selector (${rhs.describe})." -> tree.toLoc :: Nil))
-        error
+      @scala.noinline def elabCase34(): Term =
+        rhs match
+        case Bra(bk @ (Round | Square), fld) => Term.DynSel(subterm(obj), subterm(fld), bk is Square, !dynamic)
+        case fld: Literal => Term.DynSel(subterm(obj), subterm(fld), false, false)
+        case id: Ident =>
+          Term.DynSel(subterm(obj), Term.Lit(StrLit(id.name)).withLocOf(id), false, false)
+        case _ =>
+          raise(ErrorReport(msg"Illegal dynamic field access selector (${rhs.describe})." -> tree.toLoc :: Nil))
+          error
+      elabCase34()
     case Spread(kw, body) =>
       raise(ErrorReport(msg"Illegal position for '${kw.name}' spread operator." -> kw.toLoc :: Nil))
       error
     case und: Under =>
-      summon[UnderCtx].unders match
-      case N =>
-        raise:
-          if lang.newUnderscoreAndApplicationSyntax then
-            ErrorReport(
-              msg"Illegal position for '_' placeholder" -> tree.toLoc
-              :: msg"Use a prefix '=>' to introduce an implicit lambda, as in `foo(=> _ + 1)`" -> N
-              :: Nil)
-          else ErrorReport(msg"Illegal position for '_' placeholder." -> tree.toLoc :: Nil)
-        error
-      case S(unds) =>
-        // * The placeholder both declares its implicit lambda parameter and refers to it,
-        // * so the parameter and the reference are both located at the `_`,
-        // * which lets diagnostics about either point to it.
-        val id = new Ident("_" + unds.size).withLocOf(und)
-        val sym = VarSymbol(id, erasedType = N)
-        unds += sym
-        sym.ref(id)
+      @scala.noinline def elabCase35(): Term =
+        summon[UnderCtx].unders match
+        case N =>
+          raise:
+            if lang.newUnderscoreAndApplicationSyntax then
+              ErrorReport(
+                msg"Illegal position for '_' placeholder" -> tree.toLoc
+                :: msg"Use a prefix '=>' to introduce an implicit lambda, as in `foo(=> _ + 1)`" -> N
+                :: Nil)
+            else ErrorReport(msg"Illegal position for '_' placeholder." -> tree.toLoc :: Nil)
+          error
+        case S(unds) =>
+          // * The placeholder both declares its implicit lambda parameter and refers to it,
+          // * so the parameter and the reference are both located at the `_`,
+          // * which lets diagnostics about either point to it.
+          val id = new Ident("_" + unds.size).withLocOf(und)
+          val sym = VarSymbol(id, erasedType = N)
+          unds += sym
+          sym.ref(id)
+      elabCase35()
     case Annotated(lhs, rhs) =>
       annot(lhs).fold(subterm(rhs, interp))(ann =>
         annotated(ann, subterm(rhs, interp)))

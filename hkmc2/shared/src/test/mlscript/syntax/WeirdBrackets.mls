@@ -112,4 +112,4 @@ interesting of Box(true)
 
 :re
 interesting of Box("str")
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value Box("str") (at line 97)

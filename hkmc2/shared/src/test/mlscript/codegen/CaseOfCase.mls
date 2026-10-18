@@ -28,7 +28,7 @@ fun test(x) =
 //│   } else if (x instanceof None1.class) {
 //│     return Predef.print("none")
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 12", x);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 

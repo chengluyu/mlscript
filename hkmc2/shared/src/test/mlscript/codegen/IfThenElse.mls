@@ -109,7 +109,7 @@ f(true, 42)
 
 :re
 f(false, 42)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value false (at line 104)
 
 
 fun f(x, y, z) = if x then y else z

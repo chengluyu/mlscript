@@ -31,7 +31,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
-    "test": "node test/smoke.mjs"
+    "test": "node test/smoke.mjs && node test/stack.mjs"
   },
   "engines": {
     "node": ">=18"

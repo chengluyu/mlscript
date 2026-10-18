@@ -15,10 +15,8 @@ fun isDefined(x) = if x is
 //│ isDefined = function isDefined(x) {
 //│   if (x instanceof Some1.class) {
 //│     return true
-//│   } else if (x instanceof None1.class) {
-//│     return false
-//│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   } else if (x instanceof None1.class) { return false }
+//│   throw runtime.matchError("line 10", x);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 
@@ -41,7 +39,7 @@ val isDefined = case
 //│   } else if (caseScrut instanceof None1.class) {
 //│     return false
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 32", caseScrut);
 //│ });
 //│ isDefined1 = lambda;
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————

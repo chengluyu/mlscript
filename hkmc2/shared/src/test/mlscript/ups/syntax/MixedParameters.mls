@@ -26,7 +26,7 @@ if [0, 0] is P(Bit, a) then a
 //│ ╔══[COMPILATION ERROR] Expected two extraction arguments, but found only one argument.
 //│ ║  l.25: 	if [0, 0] is P(Bit, a) then a
 //│ ╙──      	               ^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 25)
 
 :e
 :re
@@ -36,7 +36,7 @@ if [0, 0] is P'(Bit, a, b) then "values: " + a + ", " + b
 //│ ╔══[COMPILATION ERROR] Expected zero extraction arguments, but found two arguments.
 //│ ║  l.35: 	if [0, 0] is P'(Bit, a, b) then "values: " + a + ", " + b
 //│ ╙──      	                ^^^^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 35)
 
 :fixme
 // Order actually matters. But it seems that I didn't implement the error
@@ -88,7 +88,7 @@ if 0 is Q'(Bit, y) then y
 //│ ╔══[COMPILATION ERROR] Expected zero extraction arguments, but found one argument.
 //│ ║  l.87: 	if 0 is Q'(Bit, y) then y
 //│ ╙──      	           ^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 87)
 
 pattern ZeroToOne = 0 => 1
 pattern CaptureBit(value) = Bit as value

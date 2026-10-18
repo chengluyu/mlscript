@@ -45,9 +45,7 @@ fun g(x, y, z) =
 //│           return _0 + a
 //│         });
 //│         tmp = lambda;
-//│       } else {
-//│         throw globalThis.Object.freeze(new globalThis.Error("match error"))
-//│       }
+//│       } else { throw runtime.matchError("line 26", x1) }
 //│     }
 //│   }
 //│   tmp1 = 4 * tmp;
@@ -84,7 +82,7 @@ fun f(x) =
     x()
   x
 //│ ╔══[COMPILATION ERROR] Resolution error in application
-//│ ║  l.84: 	    x()
+//│ ║  l.82: 	    x()
 //│ ║        	    ^^^
 //│ ╙── Unit value cannot be called like a function.
 

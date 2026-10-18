@@ -17,10 +17,14 @@ trait BlockImpl(using Elaborator.State):
     Block(stmts :+ stmt).withLocOf(self.mkLocWith(stmt))
   
   val desugStmts =
-    def desug(stmts: Ls[Tree]): Ls[Tree] =
+    // * Desugars the first statement of a non-empty list. Returns the resulting trees and the statements
+    // * that remain to be desugared (none if the first statement takes the following ones as its body).
+    // * The statements are desugared in a loop below, rather than recursively, so that long blocks do not
+    // * overflow the stack (which matters in particular for the JS build, whose stack is small).
+    def desugHead(stmts: Ls[Tree]): (Ls[Tree], Ls[Tree]) =
       stmts match
       case syntax.Desugared(PossiblyAnnotated(anns, Assert(kw, cond, N, els))) :: stmts =>
-        PossiblyAnnotated(anns, Assert(kw, cond, S(Block(stmts)), els)) :: Nil
+        (PossiblyAnnotated(anns, Assert(kw, cond, S(Block(stmts)), els)) :: Nil, Nil)
       case syntax.Desugared(PossiblyAnnotated(anns, td: TypeDef)) :: stmts =>
         val ctors = td.withPart.toList.flatMap:
           case Block(sts) => sts.flatMap:
@@ -75,7 +79,7 @@ trait BlockImpl(using Elaborator.State):
           case App(f, Tup(ps)) => App(f, Tup(ps.map(p => TermDef(syntax.ImmutVal, p, N))))
           case App(f, tup: TyTup) => App(insertVal(f), tup)
           case _ => Error()
-        PossiblyAnnotated(anns, td) :: (
+        (PossiblyAnnotated(anns, td) :: (
           ctors.map(head => PossiblyAnnotated(getPossibleGenericAnns(head, anns), TypeDef(syntax.Cls,
             td.name match
               case L(_) => head
@@ -83,14 +87,20 @@ trait BlockImpl(using Elaborator.State):
                 InfixApp(insertVal(genCtorHead(head)), Keywrd(syntax.Keyword.`extends`), genExt(head))
             , N
           )))
-        ) ::: desug(stmts)
+        ), stmts)
       case stmt :: stmts =>
         stmt.desugared match
         case PossiblyAnnotated(anns, h @ Hndl(body = N)) =>
-          PossiblyAnnotated(anns, h.copy(body = S(Block(stmts)))) :: Nil
-        case stmt => stmt :: desug(stmts)
-      case Nil => Nil
-    desug(stmts)
+          (PossiblyAnnotated(anns, h.copy(body = S(Block(stmts)))) :: Nil, Nil)
+        case stmt => (stmt :: Nil, stmts)
+      case Nil => (Nil, Nil)
+    val res = scala.collection.mutable.ListBuffer.empty[Tree]
+    var rest = stmts
+    while rest.nonEmpty do
+      val (trees, remaining) = desugHead(rest)
+      res ++= trees
+      rest = remaining
+    res.toList
   
   val definedSymbols: Array[Str -> BlockMemberSymbol] =
     desugStmts

@@ -33,7 +33,7 @@ js.try_catch of
 js.try_catch of
   () => throw Error("whoops")
   case TypeError then 666
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value Error: whoops (at line 35)
 
 :re
 js.try_catch of

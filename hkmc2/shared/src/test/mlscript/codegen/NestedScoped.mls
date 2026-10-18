@@ -213,12 +213,10 @@ fun f(x) =
 //│ f2 = function f(x) {
 //│   if (x === true) {
 //│     let z2;
-//│     z2 = function z() {
-//│       return 3
-//│     };
+//│     z2 = function z() { return 3 };
 //│     return z2
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 205", x);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 
@@ -254,6 +252,6 @@ fun f(x) =
 //│     });
 //│     return lambda1
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 243", x1);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————

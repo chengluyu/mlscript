@@ -18,10 +18,8 @@ x => if x is
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
 //│ let lambda2;
 //│ lambda2 = (undefined, function (x) {
-//│   if (x === 0) {
-//│     return true
-//│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   if (x === 0) { return true }
+//│   throw runtime.matchError("line 16", x);
 //│ });
 //│ return lambda2
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
@@ -35,7 +33,7 @@ case 0 then true
 //│   if (caseScrut === 0) {
 //│     return true
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 29", caseScrut);
 //│ });
 //│ return lambda3
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
@@ -78,10 +76,10 @@ case
 :todo // TODO: support this braceless syntax?
 case [x] then x, [] then 0
 //│ ╔══[COMPILATION ERROR] Unexpected infix use of keyword 'then' here
-//│ ║  l.79: 	case [x] then x, [] then 0
+//│ ║  l.77: 	case [x] then x, [] then 0
 //│ ╙──      	                 ^^^^^^^^^
 //│ ╔══[WARNING] Pure expression in statement position
-//│ ║  l.79: 	case [x] then x, [] then 0
+//│ ║  l.77: 	case [x] then x, [] then 0
 //│ ╙──      	^^^^^^^^^^^^^^^
 //│ ═══[RUNTIME ERROR] This code cannot be run as its compilation yielded an error.
 
@@ -114,7 +112,7 @@ val isDefined = case
 //│   } else if (caseScrut instanceof None1.class) {
 //│     return false
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 105", caseScrut);
 //│ });
 //│ isDefined = lambda11;
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
@@ -124,6 +122,6 @@ val isDefined = case
 :todo
 case 0 | 1
 //│ ╔══[COMPILATION ERROR] Unrecognized pattern split (infix operator '|').
-//│ ║  l.125: 	case 0 | 1
+//│ ║  l.123: 	case 0 | 1
 //│ ╙──       	     ^^^^^
 //│ = fun
