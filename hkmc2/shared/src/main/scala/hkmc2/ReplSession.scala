@@ -530,8 +530,11 @@ object ReplSession:
   private def article(desc: Str): Str =
     if desc.nonEmpty && "aeiouAEIOU".contains(desc.head) then s"an $desc" else s"a $desc"
 
-  /** Describes a value from the compiler's description of the literal it comes from. */
-  private def describeValue(desc: Str): Str = desc.toLowerCase.stripSuffix(" literal") match
+  /** Describes a value from the compiler's description of the literal it comes from, or of the
+    * definition it refers to (such as "Function 'f'", whose name keeps its case). */
+  private def describeValue(desc: Str): Str =
+    val (kind, name) = desc.span(_ =/= ' ')
+    (kind.toLowerCase + name).stripSuffix(" literal") match
     case "null" => "`null`"
     case "undefined" => "`undefined`"
     case "unit" => "`()`"

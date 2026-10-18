@@ -82,7 +82,8 @@ const expected = {
   "import-bad-arg": err(/^Expected a string literal after `import`/, "42"),
   "import-url": clean, // * loaded by the host
   "import-js-missing": clean, // * loaded by the host
-  "import-std-ok-bad-member": clean, // * members of imported modules are accessed dynamically
+  "import-std-ok-bad-member": err(/^Module `Option` has no member `Nope`\.$/, "Option.Nope"), // * the import is static
+  "import-std-pattern-not-class": err(/^This value is a function `getOrElse`, not a class, so it cannot be used as a constructor pattern\.$/, "Option.getOrElse(x)"),
   "open-missing": clean, // * TODO: opening a missing module is not reported (see the elaborator's `Open` case)
   "xblock-error-def-used": err(/^Unknown name `undefinedName`\.$/, "undefinedName"),
   "xblock-parse-error-def-used": err(/^This `\(` is never closed\.$/, "("),

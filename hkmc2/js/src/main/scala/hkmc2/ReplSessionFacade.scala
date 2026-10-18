@@ -10,7 +10,8 @@ import ReplSession.*
 /** A JavaScript-constructible `ReplSession`, whose results are plain JavaScript objects.
   *
   * The standard library sources needed for elaboration (the Prelude declarations, `Runtime.mls`,
-  * `Predef.mls`, and the sources they import) are given by file name in `stdFiles`, and served from
+  * `Predef.mls`, the modules that notebooks may import statically, such as `Option.mls`, and the
+  * sources they import) are given by file name in `stdFiles`, and served from
   * an in-memory file system under the directory `stdRoot`. The modules that nodes import at run time
   * are then designated by absolute paths in that directory (such as `/std/Runtime.mjs`), which the host
   * resolves to the compiled standard library modules.

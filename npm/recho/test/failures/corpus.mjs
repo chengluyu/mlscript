@@ -77,6 +77,7 @@ export default [
   { id: "import-url", cat: "import", doc: b('import "https://example.com/x.mjs"', "let y = x") },
   { id: "import-js-missing", cat: "import", doc: b('import "./missing.mjs"', "let y = 1"), run: true },
   { id: "import-std-ok-bad-member", cat: "import", doc: b('import "std/Option.mls"', "let y = Option.Nope(1)") },
+  { id: "import-std-pattern-not-class", cat: "import", doc: b('import "std/Option.mls"', "fun f(o) = if o is Option.getOrElse(x) then x else 0") },
   { id: "open-missing", cat: "import", doc: b("open Nope", "let y = 1") },
   // --- cross-block
   { id: "xblock-error-def-used", cat: "xblock", doc: b("fun f(x) = x + undefinedName", "let y = f(1)"), run: true },

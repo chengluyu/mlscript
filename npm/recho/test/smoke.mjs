@@ -147,3 +147,29 @@ const sample = [
   assert.deepEqual(echoed, ["1"]);
   console.log("std import: ok");
 }
+
+// * The classes of an imported standard library module can be used in patterns, as its import is static.
+{
+  const check = async (name, doc, expected) => {
+    const result = createReplSession().update(doc);
+    assert.deepEqual(result.diagnostics, [], name);
+    assert.deepEqual(result.nodes.flatMap((n) => n.diagnostics), [], name);
+    const { echoed, errors } = await run(result);
+    assert.deepEqual(errors, [], name);
+    assert.deepEqual(echoed, expected, name);
+  };
+  await check("open Option", blocks(
+    'import "std/Option.mls"\nopen Option\nfun f(o) = if o is Some(x) then x else 0',
+    "echo(f(Some(3)), f(None))"), ["3 0"]);
+  await check("qualified", blocks(
+    'import "std/Option.mls"\nfun f(o) = if o is\n  Option.Some(x) then x\n  Option.None then 0',
+    "echo(f(Option.Some(3)), f(Option.None))"), ["3 0"]);
+  await check("across blocks", blocks(
+    'import "std/Option.mls"', "open Option",
+    "fun f(o) = if o is\n  Some(x) then x\n  None then 0", "echo(f(Some(3)), f(None))"), ["3 0"]);
+  await check("Stack", blocks(
+    'import "std/Stack.mls"', "open Stack",
+    "fun sum(s) = if s is\n  Cons(h, t) then h + sum(t)\n  Nil then 0",
+    "echo(sum(1 :: 2 :: 3 :: Nil))"), ["6"]);
+  console.log("std patterns: ok");
+}
