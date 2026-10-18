@@ -1002,19 +1002,42 @@ class JSBuilder(using Config, TL, State, Ctx) extends CodeBuilder:
       case N => doc""
   
   def worksheet(p: Program)(using Raise, Scope): (Document, Document) =
+    worksheetImpl(p, importBindingsDeclared = true): imports =>
+      val imps =
+        imports.defaults.map: (sym, path) =>
+          doc"""${scope.lookup_!(sym, N)} = await import("${path}").then(m => m.default ?? m);"""
+        ::: imports.privates.map: (sym, path) =>
+          doc"""${scope.lookup_!(sym, N)} = await import("${path}").then(m => m.${modulePrivateExportName(sym)});"""
+      withPrivateAccessorDecls(imps.mkDocument(doc" # "))
+  
+  /** Like `worksheet`, but leaves module loading to the host running the generated code:
+    * instead of loading each module the program needs with a dynamic `import(...)`,
+    * the returned code expects the module to be already bound to the name the returned import specifies,
+    * for example as a parameter of a function wrapping the code. */
+  def hostedWorksheet(p: Program)(using Raise, Scope): (Ls[HostedImport], Document, Document) =
+    var hosted: Ls[HostedImport] = Nil
+    val (decls, body) = worksheetImpl(p, importBindingsDeclared = false): imports =>
+      hosted =
+        imports.defaults.map: (sym, path) =>
+          HostedImport(scope.lookup_!(sym, N), path, N)
+        ::: imports.privates.map: (sym, path) =>
+          HostedImport(scope.lookup_!(sym, N), path, S(modulePrivateExportName(sym)))
+      withPrivateAccessorDecls(doc"")
+    (hosted, decls, body)
+  
+  /** `prelude` produces the code that precedes the program body; it runs after the local bindings are allocated. */
+  private def worksheetImpl(p: Program, importBindingsDeclared: Bool)(prelude: Imports => Document)
+      (using Raise, Scope): (Document, Document) =
     collectExternalPrivateAccessors(p)
     allocatePrivateAccessorNames()
     reserveNames(p)
     val imports = bindImports(p)
     val importedScopedSymbols: Set[ScopedSymbol] =
       p.imports.iterator.map(_._1).toSet
-    val importBindings: Ls[ImportSymbol -> Str] =
-      imports.symbols.map(sym => sym -> scope.lookup_!(sym, N))
-    val imps =
-      imports.defaults.map: (sym, path) =>
-        doc"""${scope.lookup_!(sym, N)} = await import("${path}").then(m => m.default ?? m);"""
-      ::: imports.privates.map: (sym, path) =>
-        doc"""${scope.lookup_!(sym, N)} = await import("${path}").then(m => m.${modulePrivateExportName(sym)});"""
+    val importBindings: Iterator[ImportSymbol -> Str] =
+      if importBindingsDeclared
+      then imports.symbols.iterator.map(sym => sym -> scope.lookup_!(sym, N))
+      else Iterator.empty
     p.main match
     case Scoped(syms, body) =>
       val fvs = body.freeVars
@@ -1022,11 +1045,11 @@ class JSBuilder(using Config, TL, State, Ctx) extends CodeBuilder:
           !s.isInstanceOf[TempSymbol]
           // ^ VarSymbols and TermSymbols should be kept as their value will be acessed and printed by the worksheet
           || fvs(s)))
-      genLetDecls(importBindings.iterator ++ allocateScopedBindings(localSymbols)) ->
-        (withPrivateAccessorDecls(imps.mkDocument(doc" # ")) :/: block(body, endSemi = false).stripBreaks)
+      val decls = genLetDecls(importBindings ++ allocateScopedBindings(localSymbols))
+      decls -> (prelude(imports) :/: block(body, endSemi = false).stripBreaks)
     case body =>
-      genLetDecls(importBindings.iterator) ->
-        (withPrivateAccessorDecls(imps.mkDocument(doc" # ")) :/: returningTerm(body, endSemi = false).stripBreaks)
+      val decls = genLetDecls(importBindings)
+      decls -> (prelude(imports) :/: returningTerm(body, endSemi = false).stripBreaks)
   
   def genLetDecls(vars: Iterator[(Symbol, Str)]): Document =
     if vars.isEmpty then doc"" else
@@ -1153,6 +1176,10 @@ object JSBuilder:
     "arguments",
     "eval",
   )
+  
+  /** A module that code emitted by `hostedWorksheet` expects to find bound to `name`:
+    * the default export of the module at `path` when `member` is `N`, and the named export otherwise. */
+  case class HostedImport(name: Str, path: Str, member: Opt[Str])
   
   def makeStringLiteral(s: Str): Str =
     s"\"${escapeStringCharacters(s)}\""
