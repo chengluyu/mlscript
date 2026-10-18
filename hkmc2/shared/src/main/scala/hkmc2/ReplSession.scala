@@ -224,6 +224,10 @@ class ReplSession(paths: MLsCompiler.Paths, file: io.Path, predefFile: Opt[io.Pa
     def nme(sym: Symbol): Str = scope.lookup(sym).getOrElse(lastWords(s"no name for ${sym}"))
 
     if diags.exists(isError) then
+      // * Later blocks may refer to the definitions of this block, whose erased types must then be set.
+      // * An Erasure crash should not hide the diagnostics of the block.
+      try Erasure(blk)
+      catch case err: Throwable if scala.util.control.NonFatal(err) => ()
       val outputs = defined.map(nme)
       val node = failedNode(outputs, inputsOf(stats, defined, prev.topLevel, prev.outputs), blockRange,
         diags.toList, errorMessage(diags))

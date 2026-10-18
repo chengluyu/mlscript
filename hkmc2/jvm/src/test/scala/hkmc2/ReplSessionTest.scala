@@ -199,6 +199,16 @@ class ReplSessionTest extends AnyFunSuite:
     assert(!res.nodes.exists(_.body.contains("globalThis.recho")))
     assert(run(res, Ls("t")) === Ls("echo: 200 15", "echo: 1 200", "t = 200"))
 
+  test("definitions of a block with errors can be used by later blocks"):
+    val res = newSession().update(blocks(
+      "import \"std/Option.mls\"",
+      "fun f(x) = if x is Option.Some(v) then v",
+      "echo(f(1))",
+    ))
+    val use = res.nodes.last
+    assert(use.diagnostics.isEmpty, use.diagnostics)
+    assert(use.inputs.contains("f"), use.inputs)
+
   // * TODO: Assigning a top-level `let` of another node only updates the assigning node's copy.
   test("mutation of a top-level let across nodes"):
     val res = newSession().update(blocks(
