@@ -201,13 +201,22 @@ class ReplSessionTest extends AnyFunSuite:
 
   test("definitions of a block with errors can be used by later blocks"):
     val res = newSession().update(blocks(
-      "import \"std/Option.mls\"",
-      "fun f(x) = if x is Option.Some(v) then v",
+      "fun f(x) = if x is recho.Some(v) then v",
       "echo(f(1))",
     ))
+    assert(res.nodes.head.diagnostics.nonEmpty)
     val use = res.nodes.last
     assert(use.diagnostics.isEmpty, use.diagnostics)
     assert(use.inputs.contains("f"), use.inputs)
+  
+  test("imports of the standard library are static"):
+    val res = newSession().update(blocks(
+      "import \"std/Option.mls\"",
+      "fun f(x) = if x is Option.Some(v) then v else 0",
+      "echo(f(Option.Some(1)), f(Option.None))",
+    ))
+    assert(res.nodes.flatMap(_.diagnostics).isEmpty, res.nodes.flatMap(_.diagnostics))
+    assert(run(res, Nil) === Ls("echo: 1 0"))
 
   // * TODO: Assigning a top-level `let` of another node only updates the assigning node's copy.
   test("mutation of a top-level let across nodes"):

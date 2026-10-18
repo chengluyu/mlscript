@@ -117,7 +117,26 @@ class ReplSession(paths: MLsCompiler.Paths, file: io.Path, predefFile: Opt[io.Pa
   private def bindImport(scope: Scope, sym: Symbol, path: Str)(using Raise): Opt[RequiredImport] =
     Option.when(scope.bindDefaultImport(sym, path)):
       RequiredImport(scope.lookup(sym).get, ImportSource.Module(path, N))
-  
+
+  /** Resolves the imports of `std/X.mls` to the file `X.mls` of the standard library (the directory of
+    * `predefFile`), if it exists. The import is then static, so that its definitions can be used in patterns. */
+  private def resolveStdImports(trees: Ls[Tree]): Ls[Tree] =
+    import Tree.*, syntax.Keyword
+    def resolve(arg: Tree): Tree = arg match
+      case lit @ StrLit(path) if path.startsWith("std/") && path.endsWith(".mls") =>
+        predefFile.map(_.up / io.RelPath(path.stripPrefix("std/"))).filter(cctx.fs.exists) match
+        case S(file) => StrLit(file.toString).withLocOf(lit)
+        case N => arg
+      case app @ InfixApp(path, as @ Keywrd(Keyword.`as`), alias) =>
+        val resolved = resolve(path)
+        if resolved is path then arg else InfixApp(resolved, as, alias).withLocOf(app)
+      case _ => arg
+    trees.map:
+      case imp @ PrefixApp(kw @ Keywrd(Keyword.`import`), arg) =>
+        val resolved = resolve(arg)
+        if resolved is arg then imp else PrefixApp(kw, resolved).withLocOf(imp)
+      case tree => tree
+
   private def elaborate(blk: Tree.Block, ctx: Ctx, prelude: Ctx)(using Config, Raise): (Term.Blk, Ctx) =
     val elaborationConfig = Config.elaborationConfig(blk)
     elaborationConfig.givenIn:
@@ -192,7 +211,7 @@ class ReplSession(paths: MLsCompiler.Paths, file: io.Path, predefFile: Opt[io.Pa
             syntax.ParseRules(), summon[Raise], dbg = false):
           def doPrintDbg(msg: => Str): Unit = ()
         val trees = parser.parseAll(parser.block(allowNewlines = true))
-        Right(elaborate(new Tree.Block(trees), prev.ctx.nestLocal(s"block:${index + 1}"), prelude)(using config0))
+        Right(elaborate(new Tree.Block(resolveStdImports(trees)), prev.ctx.nestLocal(s"block:${index + 1}"), prelude)(using config0))
       catch case err: Throwable if scala.util.control.NonFatal(err) => Left(err)
 
     val (blk, newCtx) = elaborated match
