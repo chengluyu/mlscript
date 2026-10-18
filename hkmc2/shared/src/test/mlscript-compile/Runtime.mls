@@ -4,7 +4,7 @@ import "./Rendering.mjs"
 import "./LazyArray.mjs"
 import "./Iter.mjs"
 
-open annotations { pure }
+open annotations { pure, noInline }
 
 
 module Runtime with ...
@@ -27,6 +27,15 @@ val short_or = RuntimeJS.short_or
 fun unreachable = throw Error("unreachable")
 
 fun assertFail(file: Str, line: Str) = throw Error("Assertion failed (" + file + ":" + line + ")")
+
+// The error thrown when no case of a pattern match applies. `location` is where the match is, as in "line 4",
+// or is empty if unknown. The value that was matched is passed as an extra argument, unless it is not reported.
+@noInline
+fun matchError(location: Str, ...scrutinee) =
+  let rendered = if scrutinee.length is 0 then "" else Rendering.render(scrutinee.at(0))
+  let shown = if rendered.length > 100 then rendered.slice(0, 99) + "…" else rendered
+  let value = if scrutinee.length is 0 then "" else " the value " + shown
+  Error("No case matched" + value + (if location is "" then "" else " (at " + location + ")"))
 
 
 fun checkArgs(functionName: Str, expected: Int, isUB: Bool, got: Int) =

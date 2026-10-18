@@ -22,7 +22,7 @@ f(3, 2)
 
 :re
 f(2, 3)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value false (at line 18)
 
 
 :re
@@ -67,9 +67,9 @@ f(false)
 if false then throw 0
 throw 1
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ if (false === true) { throw 0 } throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (false === true) { throw 0 } throw runtime.matchError("line 67", false);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value false (at line 67)
 
 
 

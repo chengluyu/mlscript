@@ -42,11 +42,11 @@ fun test(thing) =
 
 :re
 test("")
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value "" (at line 41)
 
 :re
 test(12)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 12 (at line 41)
 
 data class Point(x: Int, y: Int)
 

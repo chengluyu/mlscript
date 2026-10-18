@@ -112,7 +112,7 @@ if xs is
 //│     inlinedVal38
 //│   ])
 //│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ throw runtime.matchError("line 100", xs2);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = [1, [2, 3]]
 

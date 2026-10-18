@@ -51,14 +51,12 @@ if 1 is
   else 3
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
 //│ if (1 === 2) {
-//│   if (true === true) {
-//│     return runtime.Unit
-//│   }
+//│   if (true === true) { return runtime.Unit }
 //│   return 3;
 //│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ throw runtime.matchError("line 49", 1);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 1 (at line 49)
 
 
 assert true else 0

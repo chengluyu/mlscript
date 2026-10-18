@@ -317,9 +317,13 @@ class Normalization(lowering: Lowering)(using tl: TL)(using Raise, Ctx, State, C
   
   import codegen.*, lowering.{term_nonTail, subTerm_nonTail, unreachableFn}
   
+  /** What a match that fails reports: the first scrutinee tested on the way to the failure, if any,
+    * and the location of the matching term. */
+  private final case class MatchFailure(scrutinee: Opt[Path], loc: Opt[Loc])
+  
   private def lowerSplit
       (split: Split, cont: Result => Block)
-      (using form: IfLikeForm)
+      (using form: IfLikeForm, failure: MatchFailure)
       (using LoweringCtx)
       : Block =
     split match
@@ -330,6 +334,7 @@ class Normalization(lowering: Lowering)(using tl: TL)(using Raise, Ctx, State, C
     case Split.Cons(Branch(scrut, pat, tail), restSplit) =>
       subTerm_nonTail(scrut): sr =>
         tl.log(s"Binding scrut $scrut to $sr (${summon[LoweringCtx].localVals})")
+        given MatchFailure = if failure.scrutinee.isEmpty then failure.copy(scrutinee = S(sr)) else failure
         def mkMatch(cse: Case -> Block) = Match(sr, cse :: Nil,
             S(lowerSplit(restSplit, cont)),
             End()
@@ -384,7 +389,7 @@ class Normalization(lowering: Lowering)(using tl: TL)(using Raise, Ctx, State, C
     case Split.End =>
       // * See comment [comment:1] above
       if form is IfLikeForm.While then End()
-      else throwMatchErrorBlock
+      else throwMatchErrorBlock(failure)
     case Split.LetSplit(sym, tail) =>
       // Lower the join point: the body goes into the Label's `rest`, and UseSplit generates
       // Break(joinLabel) to reach it.
@@ -422,12 +427,26 @@ class Normalization(lowering: Lowering)(using tl: TL)(using Raise, Ctx, State, C
         case N => lowerSplit(sym.body, cont) // fallback: inline if no label
   
   /**
-    * Make a block that throws the match error. We might add the information of
-    * match failure in the future.
+    * Make a block that throws the error of a failed match. In JS, the error is made by the runtime's
+    * `matchError`, which shows the scrutinee and the location of the match, as in
+    * "No case matched the value Point(1, 2) (at line 4)". Otherwise, as when targeting Wasm,
+    * whose backend only supports literal payloads, the error is just "match error".
+    *
+    * The scrutinee is not reported when deforestation is enabled: this extra use of the scrutinee
+    * would prevent the fusion of the matches with the constructions of their scrutinees.
     */
-  private def throwMatchErrorBlock =
-    Throw(Instantiate(mut = false, Select(State.globalThisSymbol.asThis, Tree.Ident("Error"))(S(ctx.builtins.Error), N)(false),
-        (Value.Lit(syntax.Tree.StrLit("match error"))(N).asArg :: Nil) :: Nil)(InstantiateMetadata.empty, N)) // TODO add failed-match scrutinee info
+  private def throwMatchErrorBlock(failure: MatchFailure)(using Config) =
+    if config.target is CompilationTarget.JS then
+      val location = failure.loc.fold(""): loc =>
+        val (line, _, _) = loc.origin.fph.getLineColAt(loc.spanStart)
+        s"line ${line + loc.origin.startLineNum - 1}"
+      val matchError = Select(State.runtimeSymbol.asSimpleRef, Tree.Ident("matchError"))(S(State.matchErrorSymbol), N)(false)
+      val reported = if config.deforest.isDefined then N else failure.scrutinee
+      val args = Value.Lit(syntax.Tree.StrLit(location))(N) :: reported.toList
+      Throw(Call(matchError, args.map(_.asArg) ne_:: Nil)(CallMetadata.defaultMlsFun, N))
+    else
+      Throw(Instantiate(mut = false, Select(State.globalThisSymbol.asThis, Tree.Ident("Error"))(S(ctx.builtins.Error), N)(false),
+          (Value.Lit(syntax.Tree.StrLit("match error"))(N).asArg :: Nil) :: Nil)(InstantiateMetadata.empty, N))
 
   /** Gives a lowering temp the join of the representations of the results stored into it.
     *
@@ -526,6 +545,7 @@ class Normalization(lowering: Lowering)(using tl: TL)(using Raise, Ctx, State, C
           else assignResult
       val mainBlock =
         given IfLikeForm = form
+        given MatchFailure = MatchFailure(N, t.flatMap(_.toLoc))
         lowerSplit(normalized, cont)
       val body =
         Scoped(

@@ -22,4 +22,4 @@ if [1,2,3,4] is
   Middle as x then x
 //│ dead-param-elim > >>> dead-param-elim results >>>
 //│ dead-param-elim > <<< dead-param-elim results <<<
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 21)

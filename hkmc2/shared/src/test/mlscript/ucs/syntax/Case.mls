@@ -29,7 +29,7 @@ h(1)
 
 :re
 h(2)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 2 (at line 21)
 
 let h' = case (0 | 1) then 42
 //│ h' = fun
@@ -42,7 +42,7 @@ h'(1)
 
 :re
 h'(2)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 2 (at line 34)
 
 // * Missing branch consequents.
 

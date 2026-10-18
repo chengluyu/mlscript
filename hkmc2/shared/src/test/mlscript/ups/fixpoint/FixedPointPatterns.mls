@@ -265,11 +265,11 @@ let term6 = Add(Var("x"), Add(Lit(1), Lit(2)))
 
 :re
 evalSlow(term6)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchSuccess(Add(Var("x"), Add(Lit(1), Lit(2))), null) (at line 98)
 
 :re
 evalFast(term6)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchSuccess(Add(Var("x"), Add(Lit(1), Lit(2))), null) (at line 99)
 
 
 

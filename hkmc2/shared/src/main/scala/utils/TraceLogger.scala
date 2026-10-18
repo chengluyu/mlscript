@@ -14,7 +14,21 @@ abstract class TraceLogger(using val debugPrinter: DebugPrinter):
   protected val noPostTrace: Any => Str = _ => ""
   
   protected var indent = 0
-  def trace[T](pre: => Str, post: T => Str = noPostTrace)(thunk: => T): T =
+  /** Whether `trace` increases the indentation when tracing is disabled, so that the output of tracing
+    * enabled in the middle of a trace is indented according to its depth. */
+  protected def indentUntraced: Bool = true
+  
+  /** Logs `pre`, then runs `thunk` one indentation level deeper, then logs `post` of its result.
+    * When tracing is disabled, this is inlined so that it neither allocates closures nor adds stack frames:
+    * deeply nested traced computations must not overflow the stack sooner than untraced ones
+    * (the JS build in particular runs on a small stack). */
+  inline def trace[T](inline pre: => Str, inline post: T => Str = noPostTrace)(thunk: => T): T =
+    if doTrace then traceImpl(pre, post)(thunk)
+    else if indentUntraced then
+      enter()
+      try thunk finally exit()
+    else thunk
+  def traceImpl[T](pre: => Str, post: T => Str)(thunk: => T): T =
     log(pre)
     enter()
     val res = try thunk finally exit()

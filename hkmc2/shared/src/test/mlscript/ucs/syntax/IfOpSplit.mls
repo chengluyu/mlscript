@@ -75,7 +75,7 @@ if 1 + 2
 //│ ║        	           ^
 //│ ║  l.72: 	  then 0
 //│ ╙──      	^^^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 9 (at line 70)
 
 
 if x

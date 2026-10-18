@@ -29,10 +29,8 @@ if a is
 //│   return 2
 //│ } else if (a instanceof C1.class) {
 //│   return 3
-//│ } else if (a instanceof D1.class) {
-//│   return 4
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ } else if (a instanceof D1.class) { return 4 }
+//│ throw runtime.matchError("line 20", a);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 1
 
@@ -50,10 +48,8 @@ if a is
 //│   return 1
 //│ } else if (a instanceof B1.class) {
 //│   return 2
-//│ } else if (a instanceof C1.class) {
-//│   return 3
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ } else if (a instanceof C1.class) { return 3 }
+//│ throw runtime.matchError("line 43", a);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 1
 
@@ -72,13 +68,11 @@ if a is
 //│   } else if (b instanceof B1.class) {
 //│     return 2
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 58", a);
 //│ } else if (a instanceof B1.class) {
 //│   return 2
-//│ } else if (a instanceof C1.class) {
-//│   return 3
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ } else if (a instanceof C1.class) { return 3 }
+//│ throw runtime.matchError("line 58", a);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 2
 
@@ -110,14 +104,12 @@ print(x)
 //│   tmp = 3;
 //│ } else if (a instanceof D1.class) {
 //│   if (a instanceof A1.class) {} else if (a instanceof B1.class) {} else {
-//│     throw globalThis.Object.freeze(new globalThis.Error("match error"))
+//│     throw runtime.matchError("line 91", a)
 //│   }
 //│   tmp = Predef.print("done");
 //│ } else if (a instanceof E1.class) {
 //│   tmp = Predef.print("done");
-//│ } else {
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"))
-//│ }
+//│ } else { throw runtime.matchError("line 89", a) }
 //│ x = tmp;
 //│ return Predef.print(tmp)
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
@@ -135,10 +127,8 @@ if a is
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
 //│ if (a instanceof A1.class) {
 //│   return 1
-//│ } else if (a instanceof B1.class) {
-//│   return 4
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ } else if (a instanceof B1.class) { return 4 }
+//│ throw runtime.matchError("line 123", a);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 1
 
@@ -159,10 +149,8 @@ if a is
 //│   return 1
 //│ }
 //│ Predef.print(3);
-//│ if (a instanceof B1.class) {
-//│   return 5
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (a instanceof B1.class) { return 5 }
+//│ throw runtime.matchError("line 143", a);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 1
 
@@ -185,7 +173,7 @@ if a is
 //│ } else if (a instanceof C1.class) {
 //│   return Predef.print(3)
 //│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ throw runtime.matchError("line 164", a);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 1
 
@@ -213,7 +201,7 @@ if a is
 //│ } else if (a instanceof C1.class) {
 //│   tmp1 = 3;
 //│ } else {
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"))
+//│   throw runtime.matchError("line 188", a)
 //│ }
 //│ Predef.print(tmp1);
 //│ tmp2 = tmp1 + 1;

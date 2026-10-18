@@ -203,7 +203,7 @@ fun f() = case [...x, y, z] then x
 //│       do runtime⁰.Tuple⁰.get⁰(caseScrut, -1);
 //│       return inlinedVal
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 191", caseScrut)
 //│   end
 //│ };
 //│ define f⁰ as fun f¹() { return lambda⁰ };

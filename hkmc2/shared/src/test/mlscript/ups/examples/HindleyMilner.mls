@@ -175,7 +175,7 @@ unify(TVar("t1"), TFun(TVar("t1"), TInt)).show
 
 :re
 unify'(TVar("t1"), TFun(TVar("t1"), TInt)).show
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 111)
 
 // Note: missing type arguments for `Map`.
 data class Env(bindings: Map[Str, Scheme]) with

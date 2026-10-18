@@ -57,7 +57,7 @@ sum(enum(5), 0)
 //│         set acc = tmp;
 //│         continue loopLabel
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 17")
 //│     end
 //│   unreachable /* Rest of abortive labelled block */
 //│ };
@@ -132,7 +132,7 @@ len(flatten(id((1 :: 2 :: Nil) :: (3 :: Nil) :: Nil)))
 //│       set ys = flatten$flatten⁰(arg$Cons$1$);
 //│       return flatten_append$append$worker⁰(arg$Cons$0$, ys, eta$0$1, eta$0$2, eta$0$4)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 97")
 //│   end
 //│ };
 //│ @private
@@ -147,7 +147,7 @@ len(flatten(id((1 :: 2 :: Nil) :: (3 :: Nil) :: Nil)))
 //│       set inlinedVal = flatten_append$append$worker⁰(arg$Cons$1$, ys, undefined, undefined, undefined);
 //│       return +⁰(1, inlinedVal)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 94")
 //│   end
 //│ };
 //│ define append⁰ as fun append¹(xs, ys) {
@@ -161,7 +161,7 @@ len(flatten(id((1 :: 2 :: Nil) :: (3 :: Nil) :: Nil)))
 //│       set tmp5 = append¹(arg$Cons$1$, ys);
 //│       return Cons⁰(arg$Cons$0$, tmp5)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 94")
 //│   end
 //│ };
 //│ define flatten⁰ as fun flatten¹(xss) {
@@ -175,7 +175,7 @@ len(flatten(id((1 :: 2 :: Nil) :: (3 :: Nil) :: Nil)))
 //│       set tmp5 = flatten¹(arg$Cons$1$);
 //│       return append¹(arg$Cons$0$, tmp5)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 97")
 //│   end
 //│ };
 //│ define len⁰ as fun len¹(ls) {
@@ -188,7 +188,7 @@ len(flatten(id((1 :: 2 :: Nil) :: (3 :: Nil) :: Nil)))
 //│       set tmp5 = len¹(arg$Cons$1$);
 //│       return +⁰(1, tmp5)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 100")
 //│   end
 //│ };
 //│ set tmp = Cons⁰(2, Nil⁰);

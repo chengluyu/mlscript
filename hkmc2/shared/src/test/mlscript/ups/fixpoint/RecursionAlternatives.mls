@@ -138,11 +138,11 @@ let input2 = Box(Tag(7))
 
 :re
 peelToLitSlow(input2)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 123)
 
 :re
 peelToLitFast(input2)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure("never") (at line 125)
 
 let input3 = Lit(5)
 //│ input3 = Lit(5)

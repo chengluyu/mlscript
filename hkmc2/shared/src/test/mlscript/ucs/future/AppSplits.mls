@@ -19,7 +19,7 @@ if foo of
 //│ ║        	^^^^^^^^^^^^
 //│ ║  l.14: 	  1 then "b"
 //│ ╙──      	^^^^^^^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 12)
 
 :todo
 :e
@@ -34,7 +34,7 @@ if foo of 1,
 //│ ║        	^^^^^^^^^^^^
 //│ ║  l.29: 	  1 then "b"
 //│ ╙──      	^^^^^^^^^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 27)
 
 :todo
 :e
@@ -47,6 +47,6 @@ if foo
 //│ ║        	   ^^^
 //│ ║  l.43: 	  (0) then "a"
 //│ ╙──      	^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 42)
 
 

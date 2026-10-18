@@ -31,7 +31,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
-    "test": "node test/smoke.mjs && node test/failures/check.mjs",
+    "test": "node test/smoke.mjs && node test/stack.mjs && node test/failures/check.mjs",
     "test:failures": "node test/failures/check.mjs"
   },
   "engines": {

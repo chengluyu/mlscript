@@ -90,7 +90,7 @@ case
 //│       set x = element0$;
 //│       return Predef⁰.print⁰("non-empty", x)
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 76", caseScrut)
 //│   end
 //│ };
 //│ return lambda⁰

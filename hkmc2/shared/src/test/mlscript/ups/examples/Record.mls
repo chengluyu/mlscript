@@ -27,7 +27,7 @@ bmi of weight: 70, height: 1.75
 
 :re
 bmi of weight: 70
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 23)
 
 // This pattern is useful because it turns a pattern into a function that
 // returns `Some` if the pattern matches, and `None` otherwise.

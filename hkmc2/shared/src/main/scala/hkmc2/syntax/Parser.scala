@@ -10,6 +10,7 @@ import BracketKind._
 import Tree.*
 import Parser.*
 import scala.annotation.tailrec
+import scala.collection.mutable
 
 import Keyword.`let`
 import hkmc2.syntax.Keyword.Ellipsis
@@ -190,7 +191,11 @@ abstract class Parser(
       case Nil => rebuild(prefixes, Nil)
     loop(tokens, Nil)
   
-  private def wrap[R](args: => Any)(using l: Line, n: Name)(mkRes: => R): R =
+  /** Traces `mkRes` when debugging; otherwise, this is inlined to just `mkRes`, without allocating closures
+    * or adding stack frames, so that deeply nested input does not overflow the stack sooner than needed. */
+  private inline def wrap[R](inline args: => Any)(using l: Line, n: Name)(mkRes: => R): R =
+    if dbg then wrapImpl(args)(mkRes) else mkRes
+  private def wrapImpl[R](args: => Any)(using l: Line, n: Name)(mkRes: => R): R =
     printDbg(s"@ ${n.value}${args match {
       case it: Iterable[_] => it.mkString("(", ",", ")")
       case _: Product => args
@@ -331,22 +336,33 @@ abstract class Parser(
   
   def blockOf(rule: ParseRule[Tree], annotations: Ls[Tree], allowNewlines: Bool)(using Line): Ls[Tree] =
     wrap(rule.name, s"allowNewlines = $allowNewlines")(blockOfImpl(rule, annotations, allowNewlines))
-  def blockOfImpl(rule: ParseRule[Tree], annotations: Ls[Tree], allowNewlines: Bool): Ls[Tree] =
-    def blockContOf(rule: ParseRule[Tree], annotations: Ls[Tree] = Nil): Ls[Tree] =
+  /** Parses the items of a block in a loop rather than recursing once per item,
+    * so that long blocks and long comma-separated sequences do not overflow the stack
+    * (which matters in particular for the JS build, whose stack is small). */
+  def blockOfImpl(rule: ParseRule[Tree], initialAnnotations: Ls[Tree], allowNewlines: Bool): Ls[Tree] =
+    val items = mutable.ListBuffer.empty[Tree]
+    // * The annotations that apply to the next item.
+    var annotations = initialAnnotations
+    var done = false
+    // * Records the trees of an item and consumes the separator that may follow it;
+    // * the block ends if there is no such separator.
+    def item(trees: Ls[Tree]): Unit =
+      items ++= trees
+      annotations = Nil
       yeetSpaces match
-        case (COMMA, _) :: _ => consume; blockOf(rule, annotations, allowNewlines)
-        case (NEWLINE, _) :: _ if allowNewlines => consume; blockOf(rule, annotations, allowNewlines)
-        case _ => Nil
-    cur match
-    case Nil => Nil
-    case (NEWLINE, _) :: _ if allowNewlines => consume; blockOf(rule, annotations, allowNewlines)
-    case (COMMA, _) :: _ => consume; blockOf(rule, annotations, allowNewlines)
-    case (SPACE, _) :: _ => consume; blockOf(rule, annotations, allowNewlines)
+        case (COMMA, _) :: _ => consume
+        case (NEWLINE, _) :: _ if allowNewlines => consume
+        case _ => done = true
+    while !done do cur match
+    case Nil => done = true
+    case (NEWLINE, _) :: _ if allowNewlines => consume
+    case (COMMA, _) :: _ => consume
+    case (SPACE, _) :: _ => consume
     case (br @ BRACKETS(Indent, toks), _) :: _ =>
       // * Handle indented blocks appearing after comma continuations
       // * (e.g., in multi-line function calls like `tuple(1,\n  2)`)
       consume
-      rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockOf(rule, annotations, true)) ++ blockContOf(rule)
+      item(rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockOf(rule, annotations, true)))
     case (IDENT("@", _), l0) :: (IDENT(id, false), l1) :: _ =>
       consume
       consume
@@ -358,9 +374,10 @@ abstract class Parser(
           :: msg"found a lone annotation instead" -> a.toLoc
           :: Nil
         )
-        errExpr :: Nil
+        items += errExpr
+        done = true
       case _ =>
-        blockOf(rule, a :: annotations, allowNewlines = allowNewlines)
+        annotations = a :: annotations
     case (tok @ (id: IDENT), loc) :: _ if id.name =/= ":" =>
       Keyword.all.get(id.name) match
       case S(kw) =>
@@ -374,11 +391,11 @@ abstract class Parser(
             if blk.isEmpty then
               err(msg"Expected ${subRule.whatComesAfter} ${subRule.mkAfterStr}; found end of block instead" -> S(loc) :: Nil)
               errExpr
-            blk.map(annotations.annotate) ::: blockContOf(rule)
+            item(blk.map(annotations.annotate))
           case _ =>
             val p = kw.rightPrec.getOrElse(CommaPrecNext)
             val res = parseRule(p, subRule, allowNewlines = allowNewlines).getOrElse(errExpr)
-            annotations.annotate(exprCont(res, CommaPrecNext, allowNewlines = allowNewlines)) :: blockContOf(rule)
+            item(annotations.annotate(exprCont(res, CommaPrecNext, allowNewlines = allowNewlines)) :: Nil)
         case N =>
           
           // TODO dedup this common-looking logic:
@@ -390,39 +407,40 @@ abstract class Parser(
               consume
               prefixRules.getKwAlt(kw, S(loc)) match
               case S(subRule) if subRule.blkAlt.isEmpty =>
-                rec(toks, S(br.innerLoc), br.describe).concludeWith { p =>
+                item(rec(toks, S(br.innerLoc), br.describe).concludeWith { p =>
                   p.blockOf(subRule.map(e => parseRule(CommaPrecNext, exprAlt.rest, allowNewlines = allowNewlines).map(res => exprAlt.k(e, res)).getOrElse(errExpr)), annotations, allowNewlines)
-                } ++ blockContOf(rule)
+                })
               case _ =>
                 // * The keyword cannot start an expression, as in `\{ ... }` (`\` being an infix-only keyword)
                 err(msg"Expected ${rule.whatComesAfter} ${rule.mkAfterStr}; found '${kw.name}' keyword instead" -> S(loc) :: Nil)
-                annotations.annotate(errExpr) :: blockContOf(rule)
+                item(annotations.annotate(errExpr) :: Nil)
             case _ =>
               prefixRules.getKwAlt(kw, S(loc)) match
               case S(subRule) =>
                 val e = exprCont(parseRule(CommaPrecNext, subRule, allowNewlines = allowNewlines)
                   .getOrElse(errExpr), CommaPrecNext, allowNewlines = allowNewlines)
-                annotations.annotate(parseRule(CommaPrecNext, exprAlt.rest, allowNewlines = allowNewlines).map(res => exprAlt.k(e, res)).getOrElse(errExpr)) :: blockContOf(rule)
+                item(annotations.annotate(parseRule(CommaPrecNext, exprAlt.rest, allowNewlines = allowNewlines).map(res => exprAlt.k(e, res)).getOrElse(errExpr)) :: Nil)
               case N =>
                 // TODO dedup?
                 err(msg"Expected ${rule.whatComesAfter} ${rule.mkAfterStr}; found ${tok.describe} instead" -> S(loc) :: Nil)
-                annotations.annotate(errExpr) :: blockContOf(rule)
+                item(annotations.annotate(errExpr) :: Nil)
           case N =>
             err(msg"Expected ${rule.whatComesAfter} ${rule.mkAfterStr}; found ${tok.describe} instead" -> S(loc) :: Nil)
-            annotations.annotate(errExpr) :: blockContOf(rule)
+            item(annotations.annotate(errExpr) :: Nil)
       case N =>
         val lhs = tryParseExp(CommaPrecNext, tok, loc, rule, allowNewlines = allowNewlines).getOrElse(errExpr)
         cur match
         case (KEYWORD(kw @ (Keyword.`=`)), l0) :: _ /* if kw.leftPrecOrMin > prec */ =>
           consume
           val rhs = expr(CommaPrecNext, allowNewlines = allowNewlines)
-          Def(lhs, rhs) :: blockContOf(rule)
+          item(Def(lhs, rhs) :: Nil)
         case _ =>
-          annotations.annotate(lhs) :: blockContOf(rule)
+          item(annotations.annotate(lhs) :: Nil)
     case (tok, loc) :: _ =>
-      annotations.annotate(
+      item(annotations.annotate(
         tryParseExp(CommaPrecNext, tok, loc, rule, allowNewlines = allowNewlines).getOrElse(errExpr)
-      ) :: blockContOf(rule)
+      ) :: Nil)
+    items.toList
   
   
   private def tryParseExp[A](prec: Int, tok: Token, loc: Loc, rule: ParseRule[A], allowNewlines: Bool): Opt[A] =
@@ -938,13 +956,18 @@ abstract class Parser(
     wrap(prec, s"`$acc`", allowNewlines)(exprContImpl(acc, prec, allowNewlines, gobbleSpaces))
   
   final def exprContImpl(acc: Tree, prec: Int, allowNewlines: Bool, gobbleSpaces: Bool): Tree =
+    // * The bodies of the larger cases below are in `@noinline` local definitions: otherwise, their locals would all
+    // * be part of the frame of this function, which is on the stack once per level of nesting of the input,
+    // * so that moderately large input would overflow the stack (notably in the JS build, whose stack is small).
     cur match
       
       case (SPACE, l0) :: _ if gobbleSpaces =>
-        consume
-        acc match // TODO: [CY] looks fishy. a better way? [LP] indeed; ref should be a prefix keyword!
-        case Sel(reg, Ident("ref")) => RegRef(reg, simpleExprImpl(0, allowNewlines = false))
-        case _ => exprCont(acc, prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase1(): Tree =
+          consume
+          acc match // TODO: [CY] looks fishy. a better way? [LP] indeed; ref should be a prefix keyword!
+          case Sel(reg, Ident("ref")) => RegRef(reg, simpleExprImpl(0, allowNewlines = false))
+          case _ => exprCont(acc, prec, allowNewlines = allowNewlines)
+        parseCase1()
         
       case (QUOTE, l) :: _ => cur match
         case _ :: (KEYWORD(kw @ (Keyword.`=>` | Keyword.`->`)), l0) :: _ if kw.leftPrecOrMin > prec =>
@@ -1000,22 +1023,28 @@ abstract class Parser(
         exprCont(res, prec, allowNewlines = allowNewlines)
         
       case (IDENT("!", _), l0) :: (br @ BRACKETS(bk, toks), l1) :: _ =>
-        consume
-        consume
-        val inner = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.expr(0, allowNewlines = true))
-        exprCont(DynAccess(acc, Bra(bk, inner), true), prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase2(): Tree =
+          consume
+          consume
+          val inner = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.expr(0, allowNewlines = true))
+          exprCont(DynAccess(acc, Bra(bk, inner), true), prec, allowNewlines = allowNewlines)
+        parseCase2()
       // `obj.[idx]` indexes an array; `obj.(fld)` should eventually no longer be dynamic either.
       case (PERIOD, l0) :: (br @ BRACKETS(bk @ (Round | Square), toks), l1) :: _ =>
-        consume
-        consume
-        val inner = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.expr(0, allowNewlines = true))
-        exprCont(DynAccess(acc, Bra(bk, inner), bk is Round).withLoc(S(l0 ++ l1)), prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase3(): Tree =
+          consume
+          consume
+          val inner = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.expr(0, allowNewlines = true))
+          exprCont(DynAccess(acc, Bra(bk, inner), bk is Round).withLoc(S(l0 ++ l1)), prec, allowNewlines = allowNewlines)
+        parseCase3()
       
       case (PERIOD, l0) :: (br @ BRACKETS(Curly, toks), l1) :: _ =>
-        consume
-        consume
-        val inner = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockMaybeIndented)
-        exprCont(OpenIn(acc, Block(inner)), prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase4(): Tree =
+          consume
+          consume
+          val inner = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockMaybeIndented)
+          exprCont(OpenIn(acc, Block(inner)), prec, allowNewlines = allowNewlines)
+        parseCase4()
         
       case (PERIOD, l0) :: (LITVAL(lit: (Tree & Literal)), l1) :: _ =>
         consume
@@ -1087,51 +1116,57 @@ abstract class Parser(
         consume
         exprCont(MemberProj(acc, new Ident(id).withLoc(S(l1))).withLoc(S(l0 ++ l1)), prec, allowNewlines = allowNewlines)
       case (OP(opStr), l0) :: _ if /* isInfix(opStr) && */ opPrec(opStr)._1 > prec =>
-        consume
-        val v = Ident(opStr).withLoc(S(l0))
-        yeetSpaces match
-          case (_: NEWLINE_COMMA, l0) :: _ => consume
-          case _ =>
-        printDbg(s"! found operator `$opStr` with prec ${opPrec(opStr)}")
-        yeetSpaces match
-          case (BRACKETS(_: Indent_Curly, toks), l0) :: _ =>
-            consume
-            // rec(toks, S(br.innerLoc), br.describe).concludeWith(f(_, true))
-            val rhs = rec(toks, S(l0), "operator split").concludeWith(_.split)
-            exprCont(OpApp(acc, v, Block(rhs).withLoc(S(l0)) :: Nil),
-              prec, allowNewlines = allowNewlines)
-          case _ => 
-            // val rhs = simpleExpr(opPrec(opStr)._2)
-            val rhs = expr(opPrec(opStr)._2, allowNewlines = allowNewlines)
-            exprCont(opStr match {
-              case "with" =>
-                rhs match {
-                  // TODO?
-                  // case rhs: Rcd =>
-                  //   With(acc, rhs)//.withLocOf(term)
-                  // case Bra(true, rhs: Rcd) =>
-                  //   With(acc, rhs)//.withLocOf(term)
-                  case _ =>
-                    err(msg"record literal expected here; found ${rhs.describe}" -> rhs.toLoc :: Nil)
-                    acc
-                }
-              case _ => OpApp(acc, v, rhs :: Nil)
-            }, prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase5(): Tree =
+          consume
+          val v = Ident(opStr).withLoc(S(l0))
+          yeetSpaces match
+            case (_: NEWLINE_COMMA, l0) :: _ => consume
+            case _ =>
+          printDbg(s"! found operator `$opStr` with prec ${opPrec(opStr)}")
+          yeetSpaces match
+            case (BRACKETS(_: Indent_Curly, toks), l0) :: _ =>
+              consume
+              // rec(toks, S(br.innerLoc), br.describe).concludeWith(f(_, true))
+              val rhs = rec(toks, S(l0), "operator split").concludeWith(_.split)
+              exprCont(OpApp(acc, v, Block(rhs).withLoc(S(l0)) :: Nil),
+                prec, allowNewlines = allowNewlines)
+            case _ => 
+              // val rhs = simpleExpr(opPrec(opStr)._2)
+              val rhs = expr(opPrec(opStr)._2, allowNewlines = allowNewlines)
+              exprCont(opStr match {
+                case "with" =>
+                  rhs match {
+                    // TODO?
+                    // case rhs: Rcd =>
+                    //   With(acc, rhs)//.withLocOf(term)
+                    // case Bra(true, rhs: Rcd) =>
+                    //   With(acc, rhs)//.withLocOf(term)
+                    case _ =>
+                      err(msg"record literal expected here; found ${rhs.describe}" -> rhs.toLoc :: Nil)
+                      acc
+                  }
+                case _ => OpApp(acc, v, rhs :: Nil)
+              }, prec, allowNewlines = allowNewlines)
+        parseCase5()
         
       case (SELECT(name, dyn), l0) :: _ if SelPrec >= prec =>
-        consume
-        val tree = if dyn then
-          DynAccess(acc, new Ident(name).withLoc(S(l0)), true)
-        else
-          Sel(acc, new Ident(name).withLoc(S(l0)))
-        exprCont(tree, prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase6(): Tree =
+          consume
+          val tree = if dyn then
+            DynAccess(acc, new Ident(name).withLoc(S(l0)), true)
+          else
+            Sel(acc, new Ident(name).withLoc(S(l0)))
+          exprCont(tree, prec, allowNewlines = allowNewlines)
+        parseCase6()
         
       case (br @ BRACKETS(Angle | Square, toks), loc) :: _ =>
-        consume
-        val as = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockMaybeIndented)
-        // val res = TyApp(acc, as.map(_.mapSecond.to))
-        val res = TyApp(acc, as).withLoc(acc.toLoc.fold(some(loc))(_ ++ loc |> some))
-        exprCont(res, prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase7(): Tree =
+          consume
+          val as = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockMaybeIndented)
+          // val res = TyApp(acc, as.map(_.mapSecond.to))
+          val res = TyApp(acc, as).withLoc(acc.toLoc.fold(some(loc))(_ ++ loc |> some))
+          exprCont(res, prec, allowNewlines = allowNewlines)
+        parseCase7()
         /*
       /*case (br @ BRACKETS(Square, toks), loc) :: _ => // * Currently unreachable because we match Square brackets as tparams
         consume
@@ -1140,15 +1175,19 @@ abstract class Parser(
         exprCont(res, prec, allowNewlines)*/
       */
       case (br @ BRACKETS(Round, toks), loc) :: _ if prec <= AppPrec =>
-        consume
-        val as = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockMaybeIndented)
-        val res = App(acc, Tup(as).withLoc(S(loc)))
-        exprCont(res, prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase8(): Tree =
+          consume
+          val as = rec(toks, S(br.innerLoc), br.describe).concludeWith(_.blockMaybeIndented)
+          val res = App(acc, Tup(as).withLoc(S(loc)))
+          exprCont(res, prec, allowNewlines = allowNewlines)
+        parseCase8()
       case (KEYWORD(Keyword.`of`), _) :: _ if prec <= AppPrec =>
-        consume
-        val as = blockMaybeIndented
-        val res = App(acc, Tup(as))
-        exprCont(res, prec, allowNewlines = allowNewlines)
+        @scala.noinline def parseCase9(): Tree =
+          consume
+          val as = blockMaybeIndented
+          val res = App(acc, Tup(as))
+          exprCont(res, prec, allowNewlines = allowNewlines)
+        parseCase9()
       
       case (_: NEWLINE_COMMA, _) :: (KEYWORD(kw), _) :: _
       if kw.canStartInfixOnNewLine && newlineLeftPrec(kw) > prec
@@ -1181,34 +1220,36 @@ abstract class Parser(
         
       
       case (KEYWORD(kw), l0) :: _ if kw.leftPrecOrMin > prec =>
-        if verbose then printDbg(s"$$ found keyword: ${kw.name} (${kw.leftPrecOrMin})")
-        infixRules.getKwAlt(kw, S(l0)) match
-          case S(subRule) =>
-            consume
-            /* // * Disabled for the sake of consistency
-            // These operators used to follow the symbolic-operator path, which accepts an RHS
-            // on the next line. Preserve that behavior now that they are parsed as keywords.
-            // Example:
-            //    foo |
-            //    bar
-            if (kw is Keyword.`|`) || (kw is Keyword.`&`) then
-              yeetSpaces match
-                case (_: NEWLINE_COMMA, _) :: _ => consume
-                case _ =>
-            */
-            if verbose then printDbg(s"$$ proceed with rule: ${subRule.name}")
-            subRule.exprAlt match
-              case S(exprAlt) =>
-                if verbose then printDbg("$ parsing the right-hand side")
-                val rhs = expr(kw.rightPrecOrMin, allowNewlines = allowNewlines)
-                parseRule(kw.rightPrecOrMin, exprAlt.rest, allowNewlines = allowNewlines).map: rest =>
-                  exprCont(exprAlt.k(rhs, rest)(acc), prec, allowNewlines = allowNewlines) // FIXME prec??
-                .getOrElse(errExpr)
-              case N =>
-                // TODO other alts...?
-                err(msg"Expected ${subRule.whatComesAfter} ${subRule.mkAfterStr}; found ${kw.name} instead" -> S(l0) :: Nil)
-                acc
-          case _ => acc
+        @scala.noinline def parseCase10(): Tree =
+          if verbose then printDbg(s"$$ found keyword: ${kw.name} (${kw.leftPrecOrMin})")
+          infixRules.getKwAlt(kw, S(l0)) match
+            case S(subRule) =>
+              consume
+              /* // * Disabled for the sake of consistency
+              // These operators used to follow the symbolic-operator path, which accepts an RHS
+              // on the next line. Preserve that behavior now that they are parsed as keywords.
+              // Example:
+              //    foo |
+              //    bar
+              if (kw is Keyword.`|`) || (kw is Keyword.`&`) then
+                yeetSpaces match
+                  case (_: NEWLINE_COMMA, _) :: _ => consume
+                  case _ =>
+              */
+              if verbose then printDbg(s"$$ proceed with rule: ${subRule.name}")
+              subRule.exprAlt match
+                case S(exprAlt) =>
+                  if verbose then printDbg("$ parsing the right-hand side")
+                  val rhs = expr(kw.rightPrecOrMin, allowNewlines = allowNewlines)
+                  parseRule(kw.rightPrecOrMin, exprAlt.rest, allowNewlines = allowNewlines).map: rest =>
+                    exprCont(exprAlt.k(rhs, rest)(acc), prec, allowNewlines = allowNewlines) // FIXME prec??
+                  .getOrElse(errExpr)
+                case N =>
+                  // TODO other alts...?
+                  err(msg"Expected ${subRule.whatComesAfter} ${subRule.mkAfterStr}; found ${kw.name} instead" -> S(l0) :: Nil)
+                  acc
+            case _ => acc
+        parseCase10()
       case _ =>
         exprJux(acc, prec, allowNewlines = false)
   

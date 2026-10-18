@@ -28,7 +28,7 @@ Bool
 :soir
 (case Bool then 1)(true)
 //│ ——————————————| Optimized IR |——————————————————————————————————————————————————————————————————————
-//│ match true Bool⁰ => return 1 else throw new globalThis⁰.Error⁰("match error") end
+//│ match true Bool⁰ => return 1 else throw runtime⁰.matchError⁰("line 29", true) end
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 1
 
@@ -59,15 +59,16 @@ case Int then 0
 //│                   qual = SimpleRef of tmp:runtime⁰
 //│                   name = Ident of "unreachable"
 //│               _2 = Return of Lit of IntLit of 0
-//│           dflt = S of Throw of Instantiate:
-//│             mut = false
-//│             cls = Select{sym=class:Error⁰}:
-//│               qual = This of globalThis:globalThis⁰
-//│               name = Ident of "Error"
+//│           dflt = S of Throw of Call:
+//│             fun = Select{sym=term:Runtime⁰/matchError⁰}:
+//│               qual = SimpleRef of tmp:runtime⁰
+//│               name = Ident of "matchError"
 //│             argss = Ls of
 //│               Ls of
 //│                 Arg:
-//│                   value = Lit of StrLit of "match error"
+//│                   value = Lit of StrLit of "line 38"
+//│                 Arg:
+//│                   value = SimpleRef of caseScrut⁰
 //│       rest = Return of MemberRef{disamb=term:lambda¹}:
 //│         bms = member:lambda⁰
 //│         disamb = term:lambda¹

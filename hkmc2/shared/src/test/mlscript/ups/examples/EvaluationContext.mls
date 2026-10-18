@@ -226,30 +226,30 @@ redex of App(id_x, id_y)
 
 :re
 redex of id_x
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 222)
 
 :re
 redex of Var("a")
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 222)
 
 fun step(term): Term =
   if term is ByValue.Context(ByValue.Redex) as [subterm, remake] then remake(subterm)
 
 :re
 step of Var("x")
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 236)
 
 :re
 step of App(App(Var("a"), Var("b")), Var("c"))
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 236)
 
 :re
 step of id_x
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 236)
 
 :re
 step of App(App(id_x, Var("b")), Var("c"))
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value MatchFailure(null) (at line 236)
 
 :expect "(λb. b) λx. x"
 step(App(App(id_a, id_b), id_x)).show

@@ -12,6 +12,6 @@ if 0 is
 class X
 if 0 is
   X then 12
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value 0 (at line 13)
 
 

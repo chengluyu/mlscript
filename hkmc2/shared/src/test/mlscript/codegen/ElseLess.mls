@@ -9,7 +9,7 @@ data class Foo(a)
 if Foo(0) is
   Foo(x) and x > 0 then
     print("ok")
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value Foo(0) (at line 9)
 
 
 let x = 1
@@ -17,6 +17,6 @@ let x = 1
 
 :todo
 if x > 0 and x < 0 then print("wat")
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value true (at line 19)
 
 

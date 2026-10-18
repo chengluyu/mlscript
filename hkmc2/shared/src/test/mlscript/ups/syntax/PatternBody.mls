@@ -112,7 +112,7 @@ pattern BadNegated = (~(Int as x)) => x
 //│ ║  l.107: 	pattern BadNegated = (~(Int as x)) => x
 //│ ╙──       	                        ^^^^^^^^
 //│ elaborated pattern body: ¬(member:Int⁰ as x‹›) => x‹open›
-//│ ╔══[COMPILATION ERROR] Name not found in wildcard opens: x
+//│ ╔══[COMPILATION ERROR] Unknown name 'x' (not defined in scope nor in any opened module)
 //│ ║  l.107: 	pattern BadNegated = (~(Int as x)) => x
 //│ ╙──       	                                      ^
 
@@ -126,7 +126,7 @@ pattern BadNegated = (~Pair(Int, x)) => x
 //│ ║  l.121: 	pattern BadNegated = (~Pair(Int, x)) => x
 //│ ╙──       	                       ^^^^^^^^^^^^
 //│ elaborated pattern body: ¬member:Pair⁰(member:Int⁰, x‹?›) => x‹open›
-//│ ╔══[COMPILATION ERROR] Name not found in wildcard opens: x
+//│ ╔══[COMPILATION ERROR] Unknown name 'x' (not defined in scope nor in any opened module)
 //│ ║  l.121: 	pattern BadNegated = (~Pair(Int, x)) => x
 //│ ╙──       	                                        ^
 

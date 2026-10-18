@@ -123,7 +123,7 @@ modSome(Some(17), 3)
 //│       None⁰ =>
 //│         return None⁰
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 91")
 //│     end
 //│   unreachable /* Rest of abortive labelled block */
 //│ };

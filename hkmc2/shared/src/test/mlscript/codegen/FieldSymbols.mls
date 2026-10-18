@@ -87,7 +87,7 @@ case
 //│       set a = arg$Foo$0$;
 //│       return a
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 56", caseScrut)
 //│   end
 //│ };
 //│ return lambda⁰

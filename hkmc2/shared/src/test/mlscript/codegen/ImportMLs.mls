@@ -28,7 +28,7 @@ None isDefined()
 //│ } else if (x2 instanceof Option.None.class) {
 //│   return false
 //│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ throw runtime1.matchError("line 12", x2);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = false
 
@@ -55,7 +55,7 @@ Some(1)
 //│ } else if (tmp3 instanceof Option.None.class) {
 //│   return false
 //│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ throw runtime1.matchError("line 12", tmp3);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = true
 

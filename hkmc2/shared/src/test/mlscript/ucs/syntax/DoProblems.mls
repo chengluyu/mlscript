@@ -52,7 +52,7 @@ if
 //│ ╔══[COMPILATION ERROR] Unrecognized term split (null)
 //│ ║  l.49: 	  arrMatches !== null
 //│ ╙──      	                 ^^^^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 49)
 
 // * This one works:
 if

@@ -6,22 +6,22 @@
 :re
 if {}
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"))
+//│ throw runtime.matchError("")
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched
 
 
 :re
 if
   let x = 1
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 16)
 
 
 :re
 if
   do print("whoops")
 //│ > whoops
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 22)
 
 
 :re
@@ -31,6 +31,6 @@ if
 //│ ╔══[COMPILATION ERROR] Unrecognized term split (let)
 //│ ║  l.30: 	  let x
 //│ ╙──      	      ^
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched (at line 30)
 
 

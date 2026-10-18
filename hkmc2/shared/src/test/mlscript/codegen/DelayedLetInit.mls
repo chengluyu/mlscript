@@ -115,7 +115,7 @@ else foo = 1
 //│ let foo1;
 //│ if (true === true) {
 //│   block$res14 = foo1;
-//│ } else { throw globalThis.Object.freeze(new globalThis.Error("match error")) }
+//│ } else { throw runtime.checkCall(runtime.matchError("line 108", true)) }
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ foo = undefined
 

@@ -295,7 +295,7 @@ fun f(a)(...z) = if z is
 //│         set z = inlinedVal;
 //│         continue loopLabel
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 276", z)
 //│     end
 //│   unreachable /* Rest of abortive labelled block */
 //│ };
@@ -502,7 +502,7 @@ fun f(n)(a)(...z) =
 //│             do Predef⁰.print⁰("hi!");
 //│             return res
 //│           else
-//│             throw new globalThis⁰.Error⁰("match error")
+//│             throw runtime⁰.matchError⁰("line 473", z)
 //│         end
 //│     end
 //│   unreachable /* Rest of abortive labelled block */

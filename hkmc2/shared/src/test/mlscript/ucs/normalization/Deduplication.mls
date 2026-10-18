@@ -449,13 +449,13 @@ fun foo(x, y, z) =
 //│             C⁰ =>
 //│               return "Hello"
 //│             else
-//│               throw new globalThis⁰.Error⁰("match error")
+//│               throw runtime⁰.matchError⁰("line 441", x)
 //│           end
 //│         else
-//│           throw new globalThis⁰.Error⁰("match error")
+//│           throw runtime⁰.matchError⁰("line 441", x)
 //│       end
 //│     else
-//│       throw new globalThis⁰.Error⁰("match error")
+//│       throw runtime⁰.matchError⁰("line 441", x)
 //│   end
 //│ };
 //│ end
@@ -467,11 +467,11 @@ foo(A, B, C)
 
 :re
 foo(A, A, A)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value A (at line 441)
 
 :re
 foo(A, B, B)
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value A (at line 441)
 
 :sir
 let y = if true then 1 else 2

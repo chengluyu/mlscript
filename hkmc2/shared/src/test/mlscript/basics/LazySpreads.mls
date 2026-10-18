@@ -66,7 +66,7 @@ fun sum2 = case
 //│       tmp7 = runtime.safeCall(tmp6(inlinedVal));
 //│       return tmp5 + tmp7
 //│     }
-//│     throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│     throw runtime.matchError("line 48", caseScrut);
 //│   });
 //│   return lambda
 //│ };

@@ -22,12 +22,9 @@ globalThis
 :re
 if false then 0
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ if (false === true) {
-//│   return 0
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (false === true) { return 0 } throw runtime.matchError("line 23", false);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] TypeError: Cannot read properties of undefined (reading 'freeze')
+//│ ═══[RUNTIME ERROR] TypeError: Right-hand side of 'instanceof' is not an object
 //│ ═══[RUNTIME ERROR] TypeError: Cannot read properties of undefined (reading 'freeze')
 
 // * This one uses `globalThis.Error`
@@ -43,14 +40,12 @@ foo()
 //│   if (false === true) {
 //│     return 0
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 35", false);
 //│ };
-//│ if (false === true) {
-//│   return 0
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (false === true) { return 0 }
+//│ throw runtime.matchError("line 35", false);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] TypeError: Cannot read properties of undefined (reading 'freeze')
+//│ ═══[RUNTIME ERROR] TypeError: Right-hand side of 'instanceof' is not an object
 //│ ═══[RUNTIME ERROR] TypeError: Cannot read properties of undefined (reading 'freeze')
 
 

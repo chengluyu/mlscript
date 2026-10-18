@@ -33,7 +33,7 @@ fun merge(t1, t2) =
 //│                 set t2 = t1_tmp;
 //│                 continue loopLabel
 //│               else
-//│                 throw new globalThis⁰.Error⁰("match error")
+//│                 throw runtime⁰.matchError⁰("line 14", t1)
 //│             end
 //│         end
 //│     end

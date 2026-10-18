@@ -12,10 +12,8 @@ if Some(0) is Some(x) then x
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
 //│ let scrut;
 //│ scrut = Some1(0);
-//│ if (scrut instanceof Some1.class) {
-//│   return scrut.value
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (scrut instanceof Some1.class) { return scrut.value }
+//│ throw runtime.matchError("line 11", scrut);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 0
 
@@ -27,10 +25,7 @@ let s = Some(0)
 if s is
   Some(x) then x
 //│ ————————————| JS (unsanitized) |————————————————————————————————————————————————————————————————————
-//│ if (s instanceof Some1.class) {
-//│   return s.value
-//│ }
-//│ throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│ if (s instanceof Some1.class) { return s.value } throw runtime.matchError("line 25", s);
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 //│ = 0
 
@@ -54,12 +49,12 @@ if s is
 //│       1 =>
 //│         return 0
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 40", s⁰)
 //│     end
 //│   None⁰ =>
 //│     return 1
 //│   else
-//│     throw new globalThis⁰.Error⁰("match error")
+//│     throw runtime⁰.matchError⁰("line 40", s⁰)
 //│ end
 //│ ——————————————| Optimized IR |——————————————————————————————————————————————————————————————————————
 //│ let arg$Some$0$;
@@ -70,15 +65,15 @@ if s is
 //│       1 =>
 //│         return 0
 //│       else
-//│         throw new globalThis⁰.Error⁰("match error")
+//│         throw runtime⁰.matchError⁰("line 40", s⁰)
 //│     end
 //│   None⁰ =>
 //│     return 1
 //│   else
-//│     throw new globalThis⁰.Error⁰("match error")
+//│     throw runtime⁰.matchError⁰("line 40", s⁰)
 //│ end
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
-//│ ═══[RUNTIME ERROR] Error: match error
+//│ ═══[RUNTIME ERROR] Error: No case matched the value Some(0) (at line 40)
 
 :expect 0
 if s is
@@ -94,7 +89,7 @@ x => if x is Some(x) then x
 //│   if (x instanceof Some1.class) {
 //│     return x.value
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 85", x);
 //│ });
 //│ return lambda
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
@@ -199,7 +194,7 @@ fun f(x) = if x is
 //│     arg$Pair$1$ = x2.snd;
 //│     return arg$Pair$0$ + arg$Pair$1$
 //│   }
-//│   throw globalThis.Object.freeze(new globalThis.Error("match error"));
+//│   throw runtime.matchError("line 183", x2);
 //│ };
 //│ —————————————————| Output |—————————————————————————————————————————————————————————————————————————
 
