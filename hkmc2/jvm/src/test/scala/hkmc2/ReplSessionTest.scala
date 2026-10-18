@@ -39,6 +39,7 @@ class ReplSessionTest extends AnyFunSuite:
          |const imports = [${imports.mkString(", ")}];
          |const [${res.requiredImports.map(_.name).mkString(", ")}] = imports;
          |const env = { echo: (...xs) => console.log("echo: " + xs.map(x => $runtime.render(x)).join(" ")) };
+         |env.recho = { interval: n => n * 2, number: (n, opts) => n + (opts?.max ?? 0) };
          |const nodes = [
          |${nodes.mkString(",\n")}
          |];
@@ -179,6 +180,25 @@ class ReplSessionTest extends AnyFunSuite:
     assert(out.exists(_.startsWith("error in bad: ")), out)
     assert(out.contains("echo: 2"), out)
   
+  test("recho is an input of the nodes that refer to it, and can be shadowed"):
+    val res = newSession().update(blocks(
+      "val t = recho.interval(100)",
+      "val n = recho.number(5, min: 0, max: 10)",
+      "echo(t, n)",
+      "val recho = 1",
+      "echo(recho, t)",
+    ))
+    assert(res.nodes.flatMap(_.diagnostics).isEmpty, res.nodes.flatMap(_.diagnostics))
+    assert(res.nodes.map(show) === Ls(
+      "t: echo,recho -> t",
+      "n: echo,recho -> n",
+      "#: echo,n,t -> ",
+      "recho1: echo -> recho1",
+      "#: echo,recho1,t -> ",
+    ))
+    assert(!res.nodes.exists(_.body.contains("globalThis.recho")))
+    assert(run(res, Ls("t")) === Ls("echo: 200 15", "echo: 1 200", "t = 200"))
+
   // * TODO: Assigning a top-level `let` of another node only updates the assigning node's copy.
   test("mutation of a top-level let across nodes"):
     val res = newSession().update(blocks(

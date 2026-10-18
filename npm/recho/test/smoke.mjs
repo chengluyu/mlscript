@@ -11,7 +11,7 @@ const spec = process.argv[2]
   ?? JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).name;
 
 let t0 = performance.now();
-const { createReplSession, loadImports } = await import(spec);
+const { createReplSession, loadImports, loadModule } = await import(spec);
 const importMs = performance.now() - t0;
 
 const AsyncFunction = (async () => {}).constructor;
@@ -22,7 +22,10 @@ async function run(result) {
   const requiredNames = result.requiredImports.map((i) => i.name);
   const { render } = required.runtime;
   const echoed = [];
-  const env = { echo: (...xs) => echoed.push(xs.map((x) => render(x)).join(" ")) };
+  const env = {
+    echo: (...xs) => echoed.push(xs.map((x) => render(x)).join(" ")),
+    recho: { interval: (n) => n, number: (n) => n + 1 },
+  };
   const errors = [];
   for (const node of result.nodes) {
     const nodeImports = await loadImports(node.imports);
@@ -116,4 +119,31 @@ const sample = [
   assert.equal(rerun.errors.length, 1);
   assert.deepEqual(rerun.echoed, ["4"]);
   console.log("sample notebook: ok");
+}
+
+// * The host's `recho` object is an input of the nodes that refer to it, until a definition shadows it.
+{
+  const result = createReplSession().update(blocks(
+    "val t = recho.interval(100)", "val n = recho.number(5, min: 0, max: 10)", "echo(t, n)",
+    "val recho = 1", "echo(recho, t)"));
+  assert.deepEqual(result.nodes.flatMap((n) => n.diagnostics), []);
+  assert.deepEqual(result.nodes.map((n) => n.inputs),
+    [["echo", "recho"], ["echo", "recho"], ["echo", "n", "t"], ["echo"], ["echo", "recho1", "t"]]);
+  const { echoed, errors } = await run(result);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(echoed, ["100 6", "1 100"]);
+  console.log("recho input: ok");
+}
+
+// * A notebook import of `std/X.mls` resolves to the bundled standard library module.
+{
+  assert.equal(await loadModule("std/Option.mls"), await loadModule("/std/Option.mjs"));
+  assert.equal(await loadModule("std/Option.mjs"), await loadModule("/std/Option.mjs"));
+  const result = createReplSession().update(blocks(
+    'import "std/Option.mls"', "val o = Option.Some(1)", "echo(Option.getOrElse(o, 0))"));
+  assert.deepEqual(result.nodes.flatMap((n) => n.diagnostics), []);
+  const { echoed, errors } = await run(result);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(echoed, ["1"]);
+  console.log("std import: ok");
 }

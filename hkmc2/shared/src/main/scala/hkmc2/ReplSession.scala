@@ -29,6 +29,7 @@ import hkmc2.syntax.Tree
   * so that compiling an unchanged block in the same context reproduces the same names and code.
   *
   * The session-wide `echo` function is provided by the host as an input of every node.
+  * The host's `recho` object (the Recho standard library) is an input of the nodes that refer to it.
   * The runtime helpers referred to by generated code and the modules the notebook imports are
   * listed in `Result.requiredImports`: the host must bind them, under the given names, around every node body.
   *
@@ -66,6 +67,15 @@ class ReplSession(paths: MLsCompiler.Paths, file: io.Path, predefFile: Opt[io.Pa
   /** The symbol of the `echo` function the host provides to every node. */
   private val echoSymbol = new VarSymbol(Tree.Ident(echoName), erasedType = N)
 
+  /** The symbol of the `recho` object the host provides to the nodes that refer to it.
+    * It is treated like a top-level definition preceding the document, which later blocks can shadow.
+    * Like the default import of a JavaScript module, its members are accessed dynamically. */
+  private val rechoSymbol =
+    val sym = new VarSymbol(Tree.Ident(rechoName), erasedType = N)
+    given ResolutionContext = summon[State].newResolverState.context
+    sym.currentShapes.add(DynShape())
+    sym
+
   /** The state after the session setup, preceding the first block of the document. */
   private lazy val initialState: BlockState =
     given Raise = setupDiagnostics += _
@@ -79,9 +89,11 @@ class ReplSession(paths: MLsCompiler.Paths, file: io.Path, predefFile: Opt[io.Pa
       :: Nil
     val echoNme = scope.allocateName(echoSymbol)
     assert(echoNme === echoName, echoNme)
-    val ctx = prelude.nestLocal("notebook") + (echoName -> echoSymbol)
-    val empty = BlockState(
-      SourceBlock("", 0, 0), ctx, identity, scope, Nil, helpers, Set.empty, Map.empty, Map.empty)
+    val rechoNme = scope.allocateName(rechoSymbol)
+    assert(rechoNme === rechoName, rechoNme)
+    val ctx = prelude.nestLocal("notebook") + (echoName -> echoSymbol) + (rechoName -> rechoSymbol)
+    val empty = BlockState(SourceBlock("", 0, 0), ctx, identity, scope, Nil, helpers,
+      Set[ScopedSymbol](rechoSymbol), Map[Symbol, Str](rechoSymbol -> rechoName), Map.empty)
     predefFile match
     case N => empty
     case S(predef) =>
@@ -327,6 +339,9 @@ object ReplSession:
   /** The name under which every node receives the host's `echo` function. */
   val echoName = "echo"
 
+  /** The name under which the nodes that refer to it receive the host's `recho` object. */
+  val rechoName = "recho"
+
   /** A range of offsets in the document (`end` exclusive). */
   case class Range(start: Int, end: Int)
 
@@ -346,7 +361,8 @@ object ReplSession:
     * @param key identifies the node across updates: an unchanged node keeps its key.
     * @param outputs the user-visible names the node defines.
     * @param hiddenOutputs the internal names the node defines, which other nodes may also use.
-    * @param inputs the names the node uses, each of which is `echo` or an output of an earlier node.
+    * @param inputs the names the node uses, `echo` first, then `recho` if the node refers to it,
+    *   then outputs of earlier nodes in alphabetical order.
     * @param imports modules the node itself needs bound to the given names, besides the session's.
     * @param body the body of an async function with parameters `params`, which returns an object
     *   of the node's outputs and hidden outputs; if the node failed to compile, it throws an error. */
@@ -421,7 +437,8 @@ object ReplSession:
     case _ => Nil
 
   private def inputNames(deps: IterableOnce[Symbol], outputs: Map[Symbol, Str]): Ls[Str] =
-    echoName :: deps.iterator.flatMap(outputs.get).toList.distinct.sorted
+    val (recho, others) = deps.iterator.flatMap(outputs.get).toList.distinct.partition(_ === rechoName)
+    echoName :: recho ::: others.sorted
   
   /** The names of the outputs of other nodes that statements refer to. */
   private def inputsOf

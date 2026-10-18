@@ -2,6 +2,7 @@
 export type ImportSource =
   /** The default export of the module at `path` (or the module namespace itself, if it has no default
     * export) when `member` is `null`, and its export named `member` otherwise. Paths under `/std/`
+    * or `std/` (such as `std/Option.mls`, as a notebook imports it; `.mls` stands for `.mjs`)
     * designate the standard library modules shipped with this package (see `loadModule`). */
   | { kind: "module"; path: string; member: string | null }
   /** The value of `Symbol.for(key)`. */
@@ -40,7 +41,11 @@ export interface Node {
   outputs: string[];
   /** Internal names the node defines, which later nodes may also take as inputs. */
   hiddenOutputs: string[];
-  /** The names the node uses: `"echo"` first, then outputs (or hidden outputs) of earlier nodes. */
+  /** The names the node uses: `"echo"` first (the host's `echo` function, an input of every node),
+    * then `"recho"` only if the node refers to it (the host's Recho standard library object, which
+    * is not type-checked: its members are accessed dynamically), then outputs (or hidden outputs) of
+    * earlier nodes in alphabetical order. A notebook definition named `recho` shadows the host's
+    * object in later blocks, and is then an ordinary output under another JavaScript name. */
   inputs: string[];
   /** Modules the node itself needs, besides the session-wide `requiredImports`. */
   imports: RequiredImport[];

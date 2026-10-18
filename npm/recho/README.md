@@ -29,7 +29,8 @@ Each node has:
 - `start`, `end`: the offsets of its definition group in the document;
 - `outputs`: the names it defines, and `hiddenOutputs`: internal names it defines, which later
   nodes may also take as inputs;
-- `inputs`: the names it uses, `"echo"` first, then outputs of earlier nodes;
+- `inputs`: the names it uses, `"echo"` first, then `"recho"` if the node refers to it, then outputs
+  of earlier nodes;
 - `imports`: modules the node itself needs, and `params`: `inputs` followed by the names of `imports`;
 - `body`: the body of an async function that takes `params` and returns an object of the node's
   outputs and hidden outputs (if the node failed to compile, it throws an error);
@@ -41,9 +42,11 @@ See `index.d.ts` for the exact types.
 
 ## Running the nodes
 
-`loadImports` loads a list of imports and returns their values by name. Paths under `/std/` are the
-standard library modules of this package; other paths are loaded with `import(path)`, or with the
-`resolve` option. A host binds the required imports, `echo`, and the node's inputs and imports:
+`loadImports` loads a list of imports and returns their values by name. Paths under `/std/` or `std/`
+(such as `std/Option.mls`, as a notebook imports it) are the standard library modules of this package; other paths are loaded with `import(path)`, or with the
+`resolve` option. A host binds the required imports, `echo` (an input of every node), `recho` (an
+input of the nodes that refer to it, such as `val t = recho.interval(100)`; its members are not
+checked at compile time), and the node's inputs and imports:
 
 ```js
 import { loadImports } from "@mlscript/recho";
@@ -52,7 +55,10 @@ const AsyncFunction = (async () => {}).constructor;
 const required = await loadImports(requiredImports);
 const requiredNames = requiredImports.map((i) => i.name);
 
-const env = { echo: (...values) => console.log(...values.map((v) => required.runtime.render(v))) };
+const env = {
+  echo: (...values) => console.log(...values.map((v) => required.runtime.render(v))),
+  recho, // * the host's Recho standard library object
+};
 for (const node of nodes) {
   const nodeImports = await loadImports(node.imports);
   const fn = new AsyncFunction(...requiredNames, ...node.params, node.body);
@@ -66,7 +72,7 @@ for (const node of nodes) {
 ```
 
 In a reactive runtime, define one variable per node, named by `node.key`, whose dependencies are
-`node.inputs` (with `echo` provided by the host) and whose value is the object the body returns;
+`node.inputs` (with `echo` and `recho` provided by the host) and whose value is the object the body returns;
 consumers pick their inputs from the outputs of the nodes that define them.
 
 Limitation: assigning (`set`) a top-level `let` variable of another node only updates the assigning
