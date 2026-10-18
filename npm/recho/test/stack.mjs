@@ -29,7 +29,7 @@ if (args[0] === "--child") {
   const [, spec, form, size] = args;
   const { createReplSession } = await import(spec);
   const result = createReplSession().update(forms[form](+size) + "\n");
-  const failure = result.nodes.find((n) => /Internal compiler error|Maximum call stack/.test(n.body));
+  const failure = result.nodes.find((n) => /Internal compiler error|internal error|Maximum call stack|too large or too deeply nested/.test(n.body));
   process.stdout.write(failure ? "fail " + failure.body.slice(0, 200) : "ok");
 } else {
   const search = args[0] === "--search";
