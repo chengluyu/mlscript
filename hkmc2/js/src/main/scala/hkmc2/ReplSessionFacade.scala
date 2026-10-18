@@ -15,9 +15,13 @@ import ReplSession.*
   * are then designated by absolute paths in that directory (such as `/std/Runtime.mjs`), which the host
   * resolves to the compiled standard library modules.
   *
+  * The compiled standard library modules that the host provides are named in `stdModules` (such as
+  * `Option.mjs`), so that a notebook can import those whose sources are not in `stdFiles`.
+  *
   * See `npm/recho/index.d.ts` for the shape of the results. */
 @JSExportTopLevel("ReplSessionFacade")
-final class ReplSessionFacade(stdRoot: Str, stdFiles: js.Dictionary[Str]):
+final class ReplSessionFacade(stdRoot: Str, stdFiles: js.Dictionary[Str], stdModules: js.UndefOr[js.Array[Str]]):
+  def this(stdRoot: Str, stdFiles: js.Dictionary[Str]) = this(stdRoot, stdFiles, js.undefined)
   import ReplSessionFacade.*
 
   private val root = io.Path(stdRoot)
@@ -30,7 +34,8 @@ final class ReplSessionFacade(stdRoot: Str, stdFiles: js.Dictionary[Str]):
       (root / io.RelPath("Runtime.mls")).toString,
       (root / io.RelPath("Term.mjs")).toString)
     given CompilerCtx = CompilerCtx.fresh(fs, paths, Config.default(io.Path("/")))
-    ReplSession(paths, io.Path(notebookFile), S(root / io.RelPath("Predef.mls")))
+    val hostStdModules = stdModules.fold(Set.empty[Str])(_.iterator.map(_.stripSuffix(".mjs") + ".mls").toSet)
+    ReplSession(paths, io.Path(notebookFile), S(root / io.RelPath("Predef.mls")), hostStdModules)
 
   @JSExport
   def update(document: Str): js.Object = toJS(session.update(document))
@@ -71,11 +76,13 @@ object ReplSessionFacade:
         lit("kind" -> "globalSymbol", "key" -> key)),
   )
 
-  private def toJS(d: Diag): js.Object = lit(
-    "kind" -> d.kind.toString.toLowerCase,
-    "source" -> d.source.toString.toLowerCase,
-    "message" -> d.message,
-    "locations" -> d.locations.map: (msg, range) =>
-      lit("message" -> msg, "range" -> range.fold(null)(r => lit("start" -> r.start, "end" -> r.end)))
-    .toJSArray,
-  )
+  private def toJS(d: Diag): js.Object =
+    val fields = Ls[(Str, js.Any)](
+      "kind" -> d.kind.toString.toLowerCase,
+      "source" -> d.source.toString.toLowerCase,
+      "message" -> d.message,
+      "locations" -> d.locations.map: (msg, range) =>
+        lit("message" -> msg, "range" -> range.fold(null)(r => lit("start" -> r.start, "end" -> r.end)))
+      .toJSArray,
+    ) ::: d.detail.map(det => "detail" -> (det: js.Any)).toList
+    lit(fields*)

@@ -36,6 +36,15 @@ Each node has:
   outputs and hidden outputs (if the node failed to compile, it throws an error);
 - `diagnostics`: errors and warnings, with offsets in the document.
 
+Diagnostics are worded for end users, and every location of a node's diagnostic has a range in
+the document. When the compiler cannot compile a block at all (a crash, or a block too large or too
+deeply nested for it), the block becomes one failed node with an error diagnostic located at the
+block. A diagnostic of kind `"internal"` reports a compiler bug: a host can show its message (such as
+"The compiler hit an internal error on this definition.") with a way to see its `detail`. Every
+diagnostic has a `detail` with the compiler's raw text (or the crash and its stack trace), for bug
+reports. The `diagnostics` of the result itself are document-wide (they have no range); they are
+only reported when the session cannot load its standard library, which no document can cause.
+
 `requiredImports` lists the runtime support that every node body refers to (the MLscript runtime,
 two `Symbol.for` keys, and `Predef`) and the modules the notebook imports.
 See `index.d.ts` for the exact types.
@@ -81,4 +90,5 @@ node's copy.
 ## Building the package
 
 From the repository root, run `sbt hkmc2JS/fullLinkJS ctest`, then `npm pack` in `npm/recho`
-(its `prepack` script assembles `dist/`). `npm test` runs a smoke test with latency measurements.
+(its `prepack` script assembles `dist/`). `npm test` runs a smoke test with latency measurements, then `test/failures/check.mjs`, which
+compiles the documents of `test/failures/corpus.mjs` (one process each) and checks their diagnostics.

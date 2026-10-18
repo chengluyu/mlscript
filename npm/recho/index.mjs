@@ -8,7 +8,7 @@ const STD_ROOT = "/std";
 
 /** Creates a session, which compiles successive versions of a notebook document. */
 export function createReplSession() {
-  const facade = new ReplSessionFacade(STD_ROOT, stdSources);
+  const facade = new ReplSessionFacade(STD_ROOT, stdSources, Object.keys(stdModules));
   return {
     update(document) {
       if (typeof document !== "string") throw new TypeError("update expects the document as a string");

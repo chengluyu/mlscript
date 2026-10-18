@@ -20,13 +20,28 @@ export interface Range {
   end: number;
 }
 
+/** A diagnostic of the compiler, worded for end users.
+  *
+  * The diagnostics of a node (`Node.diagnostics`) are located: every entry of `locations` has a
+  * `range` in the document, and the first one is where the problem is. The diagnostics of an update
+  * (`UpdateResult.diagnostics`) are document-wide: their ranges are `null`. They are only reported
+  * when the session cannot set itself up (load its standard library), which no document can cause. */
 export interface Diagnostic {
+  /** `"internal"` only for compiler bugs (a crash or a failed internal check): a host can show the
+    * message (such as "The compiler hit an internal error on this definition.") with a way to see
+    * `detail`. Errors in the code, and limitations of the compiler (such as a block too large or too
+    * deeply nested for it), are `"error"`s. */
   kind: "error" | "warning" | "internal";
   source: "lexing" | "parsing" | "typing" | "compilation" | "runtime";
-  /** The main message. */
+  /** The main message, which is also the message of the first location. */
   message: string;
-  /** All the messages, each located in the document when possible. */
+  /** The main message and related ones (such as where a definition is), each located in the document.
+    * `range` is `null` only in document-wide diagnostics. */
   locations: { message: string; range: Range | null }[];
+  /** The raw text of the compiler's diagnostics from which this one was made (including the ones it
+    * replaced as follow-on errors), or of the crash with its stack trace, for bug reports. Not meant
+    * for end users. */
+  detail?: string;
 }
 
 /** A node of the reactive graph: one top-level definition group of the notebook. */
@@ -63,7 +78,7 @@ export interface UpdateResult {
   nodes: Node[];
   /** The names that the host must bind around every node body. */
   requiredImports: RequiredImport[];
-  /** Diagnostics of the session setup, which are not specific to a node. */
+  /** Document-wide diagnostics of the session setup, which are not specific to a node (see `Diagnostic`). */
   diagnostics: Diagnostic[];
   /** The index of the first block (blank-line-separated chunk) that this update compiled anew. */
   firstRecompiledBlock: number;

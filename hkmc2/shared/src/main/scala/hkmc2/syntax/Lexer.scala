@@ -352,6 +352,10 @@ class Lexer(origin: Origin, dbg: Bool)(using raise: Raise):
             prev1 = prev2; prev2 = c
             res
           })
+        // * The comment is closed if it stops before the end of the input or ends with `*/` there.
+        if k >= length && !txt.endsWith("*/") then
+          raise(ErrorReport(msg"This comment is never closed: `*/` is missing." -> S(loc(i, i + 2)) :: Nil,
+            source = Lexing))
         go(k, COMMENT(txt.dropRight(2)))
       case BracketKind(Left(k)) => go(i + 1, OPEN_BRACKET(k))
       case BracketKind(Right(k)) => go(i + 1, CLOSE_BRACKET(k))
@@ -473,7 +477,7 @@ class Lexer(origin: Origin, dbg: Bool)(using raise: Raise):
               go(rest, false, stack, swallowedInd, oldAcc)
             case ((k0, l0), oldAcc) :: stack =>
               if k0 =/= k1 && !(k0 === Unquote && k1 === Curly) then
-                raise(ErrorReport(msg"Mistmatched closing ${k1.name}" -> S(l1) ::
+                raise(ErrorReport(msg"Mismatched closing ${k1.name}" -> S(l1) ::
                   msg"does not correspond to opening ${k0.name}" -> S(l0) :: Nil,
                   source = Parsing))
               val accr = acc match
