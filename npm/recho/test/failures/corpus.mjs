@@ -13,6 +13,7 @@ export default [
   { id: "lex-bad-escape", cat: "lexer", doc: b('let s = "a\\qb"') },
   { id: "lex-tab-indent", cat: "lexer", doc: b("fun f(x) =\n\tx") },
   { id: "lex-unclosed-paren", cat: "lexer", doc: b("let x = (1 + 2") },
+  { id: "lex-unclosed-paren-open-op", cat: "lexer", doc: b("let x = (1 +") },
   { id: "lex-mismatched-bracket", cat: "lexer", doc: b("let x = [1, 2)") },
   { id: "lex-stray-close", cat: "lexer", doc: b("let x = 1)") },
   // --- parser
@@ -71,6 +72,7 @@ export default [
   // --- imports
   { id: "import-missing-relative", cat: "import", doc: b('import "./missing.mls"') },
   { id: "import-missing-std", cat: "import", doc: b('import "std/Nope.mls"') },
+  { id: "import-missing-std-used", cat: "import", doc: b('import "std/Nope.mls"', "let x = Nope.f") },
   { id: "import-bad-arg", cat: "import", doc: b("import 42") },
   { id: "import-url", cat: "import", doc: b('import "https://example.com/x.mjs"', "let y = x") },
   { id: "import-js-missing", cat: "import", doc: b('import "./missing.mjs"', "let y = 1"), run: true },

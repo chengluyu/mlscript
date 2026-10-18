@@ -565,6 +565,7 @@ object ReplSession:
   private val MultipleDefs = "Multiple definitions of symbol '(.*)'".r
   private val Unsupported = "Compiler reached an unsupported state: (.*)".r
   private val NotYetSupported = "(.*) not yet supported".r
+  private val NoResolvedTarget = "This selection of member '(.*)' has no resolved target".r
 
   /** Rewords the compiler's diagnostics of a block for end users, keeping the raw text in `detail`:
     *  - the specific message of a resolution error becomes the main message;
@@ -646,6 +647,9 @@ object ReplSession:
               related = (s"The `$o` is opened here.", locs1(1)._2) :: locs1.drop(2)
               s"This `$mainText` does not match the opening `$o`."
             case _ => s"This closing $k does not match the opening bracket."
+        case NoResolvedTarget(m) =>
+          if mainText.endsWith("." + m) then s"`${mainText.stripSuffix("." + m).trim}` has no member `$m`."
+          else s"There is no member `$m` here."
         case UnexpectedClosing(k) =>
           if bracketLike(mainText) then s"This `$mainText` has no matching opening bracket."
           else s"This closing $k has no matching opening bracket."
@@ -726,9 +730,15 @@ object ReplSession:
     val hasPrimary = errors.exists(p => !isCascade(p))
     val hasLexingError = errors.exists(_.diag.source is Diagnostic.Source.Lexing)
     val hasParsingError = errors.exists(_.diag.source is Diagnostic.Source.Parsing)
+    // * An unbalanced bracket makes the parser misread the rest of the block.
+    def isBracketError(p: Polished): Bool = p.rawMsg match
+      case UnmatchedOpening(_) | MismatchedClosing(_) | UnexpectedClosing(_) => true
+      case _ => false
+    val hasBracketError = errors.exists(isBracketError)
     def isDropped(p: Polished): Bool = p.diag.isError && (
       hasPrimary && isCascade(p)
       || hasLexingError && (p.diag.source is Diagnostic.Source.Parsing)
+      || hasBracketError && !isBracketError(p) && (p.diag.source is Diagnostic.Source.Parsing)
       || hasParsingError && p.rawMsg === "Unsupported let binding shape")
     val (dropped, kept0) = all.partition(isDropped)
     // * Drop duplicates, which the compiler can report for the same code.

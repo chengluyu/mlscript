@@ -25,6 +25,7 @@ const expected = {
   "lex-bad-escape": clean, // * a warning
   "lex-tab-indent": err(/^Tabs cannot be used for indentation/, "\t"),
   "lex-unclosed-paren": err(/^This `\(` is never closed\.$/, "("),
+  "lex-unclosed-paren-open-op": err(/^This `\(` is never closed\.$/, "("),
   "lex-mismatched-bracket": err(/^This `\)` does not match the opening `\[`\.$/, ")"),
   "lex-stray-close": err(/^This `\)` has no matching opening bracket\.$/, ")"),
   "parse-let-no-name": err(/^Expected a name after `let`\.$/, "="),
@@ -77,6 +78,7 @@ const expected = {
   "ucs-wide-conj-12": clean,
   "import-missing-relative": err(/^Cannot find module `\.\/missing\.mls`\.$/, '"./missing.mls"'),
   "import-missing-std": err(/^There is no standard library module `Nope`\.$/, '"std/Nope.mls"'),
+  "import-missing-std-used": err(/^There is no standard library module `Nope`\.$/, '"std/Nope.mls"'),
   "import-bad-arg": err(/^Expected a string literal after `import`/, "42"),
   "import-url": clean, // * loaded by the host
   "import-js-missing": clean, // * loaded by the host
@@ -97,7 +99,7 @@ const expected = {
 };
 
 /** Messages that leak the compiler's internals or are left unpolished. */
-const CRYPTIC = /Internal compiler error|Exception|java\.|scala\.|\(of class|Resolution error in|wildcard opens|found error instead|erroneous syntax|Mistmatched|^[a-z]|^$/;
+const CRYPTIC = /Internal compiler error|Exception|java\.|scala\.|\(of class|Resolution error in|wildcard opens|found error instead|erroneous syntax|Mistmatched|no resolved target|^[a-z]|^$/;
 
 function check(c, r) {
   const problems = [];
