@@ -553,6 +553,7 @@ object ReplSession:
   private val UnrecognizedTermSplit = "Unrecognized term split \\((.*)\\)\\.?".r
   private val UnrecognizedPatternSplit = "Unrecognized pattern split \\((.*)\\)\\.?".r
   private val NameNotFound = "Name not found(?: in wildcard opens)?: (.*)".r
+  private val UnknownName = "Unknown name '(.*)' \\(not defined in scope nor in any opened module\\)".r
   private val InvalidClassExpr = "Invalid class expression: (.*)".r
   private val ModuleMember = "Module '(.*)' does not contain member '(.*)'".r
   private val PatternArity = ".*'(.+)' expected (\\d+) pattern (arguments?), but got (\\d+)".r
@@ -679,6 +680,7 @@ object ReplSession:
           "Unexpected juxtaposition in this pattern: write each case on its own line, as `pattern then expression`."
         case UnrecognizedPatternSplit(x) => s"Unrecognized pattern ($x)."
         case NameNotFound(x) => s"Unknown name `$x`."
+        case UnknownName(x) => s"Unknown name `$x`."
         case "Unsupported let binding shape" =>
           if mainText.contains(':') then "Type annotations are not supported on `let` bindings: write `let x = …`."
           else "Unsupported `let` binding: expected `let name = value`."

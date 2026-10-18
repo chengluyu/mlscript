@@ -65,8 +65,8 @@ export default [
   { id: "long-sum-50000", cat: "stack", doc: b("let x = " + Array(50000).fill("1").join(" + ")) },
   { id: "deep-lambdas-2000", cat: "stack", doc: b("let x = " + Array(2000).fill(0).map((_, i) => `x${i} => `).join("") + "1") },
   { id: "deep-if-else-2000", cat: "stack", doc: b("fun f(x) =\n  " + Array(2000).fill(0).map((_, i) => `if x == ${i} then ${i} else `).join("") + "0") },
-  { id: "big-list-400", cat: "stack", doc: b("let x = [" + Array(400).fill("1").join(", ") + "]") },
-  { id: "long-fun-400", cat: "stack", doc: b("fun f() =\n" + Array(400).fill(0).map((_, i) => `  let v${i} = ${i}`).join("\n") + "\n  0") },
+  { id: "big-list-4000", cat: "stack", doc: b("let x = [" + Array(4000).fill("1").join(", ") + "]") },
+  { id: "long-fun-4000", cat: "stack", doc: b("fun f() =\n" + Array(4000).fill(0).map((_, i) => `  let v${i} = ${i}`).join("\n") + "\n  0") },
   { id: "ucs-wide-conj-12", cat: "slow", doc: b("fun f(" + Array(12).fill(0).map((_, i) => `a${i}`).join(", ") + ") = if\n" + Array(12).fill(0).map((_, i) => `  a${i} is 1 and a${(i + 1) % 12} is 2 then ${i}`).join("\n") + "\n  else 0") },
   // --- imports
   { id: "import-missing-relative", cat: "import", doc: b('import "./missing.mls"') },
