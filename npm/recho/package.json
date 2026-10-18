@@ -1,6 +1,6 @@
 {
   "name": "@mlscript/recho",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "The MLscript compiler as a notebook session that compiles documents into reactive nodes, with its standard library",
   "license": "MIT",
   "repository": {
